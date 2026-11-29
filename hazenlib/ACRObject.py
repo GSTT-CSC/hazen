@@ -716,7 +716,7 @@ class ACRObject:
         img = dcm.pixel_array
         dtype = img.dtype
         slope = dcm.get("RescaleSlope", 1)
-        intercept = dcm.get("RescaleIntercept", 1)
+        intercept = dcm.get("RescaleIntercept", 0)
         center = dcm.get("WindowCenter", None)
         width = dcm.get("WindowWidth", None)
 

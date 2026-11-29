@@ -21,7 +21,7 @@ class TestACRUniformitySiemens(unittest.TestCase):
     """
 
     ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "Siemens")
-    piu = 67.83
+    piu = 67.81
 
     # set once per class in setUpClass
     acr_uniformity_task: ACRUniformity
@@ -94,7 +94,7 @@ class TestACRUniformityGESigna3TT2(TestACRUniformitySiemens):
     1 cm2 ROI used to overlap the blurred edge of the notch (79.73%)."""
 
     ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "GE_Signa_3T_T2")
-    piu = 81.02
+    piu = 81.01
 
     def test_notch_excluded(self):
         """No large ROI pixel lies within 2 mm of the dark notch."""
