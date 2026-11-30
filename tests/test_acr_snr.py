@@ -25,7 +25,7 @@ class TestACRSNRGE(unittest.TestCase):
     """
 
     norm_factor = 57.12810400630368
-    snr = 49.78
+    snr = 49.76
 
     def setUp(self):
         ACR_DATA_GE = pathlib.Path(TEST_DATA_DIR / "acr" / "GE")
@@ -50,8 +50,8 @@ class TestACRSNRGE(unittest.TestCase):
 
 class TestACRSNRSiemens(TestACRSNRGE):
     norm_factor = 9.761711312090041
-    snr = 348.85
-    sub_snr = 76.59
+    snr = 348.64
+    sub_snr = 76.54
 
     def setUp(self):
         ACR_DATA_SIEMENS = pathlib.Path(TEST_DATA_DIR / "acr" / "Siemens")
@@ -120,7 +120,7 @@ class TestACRSNRNoManufacturer(unittest.TestCase):
         result = task.run()
         values = [m.value for m in result.measurements]
         assert len(values) == 2
-        self.assertAlmostEqual(values[0], 188.07, delta=SNR_TOLERANCE)
+        self.assertAlmostEqual(values[0], 187.95, delta=SNR_TOLERANCE)
 
 
 class TestACRSNREncodingSteps(unittest.TestCase):

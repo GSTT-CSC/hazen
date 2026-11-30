@@ -446,3 +446,35 @@ class TestSeriesOrientation(unittest.TestCase):
         detect.assert_not_called()
         assert task.ACR_obj.orientation == (0, False)
         assert subtract.call_args.kwargs["acr_obj2"].orientation == (2, False)
+
+
+class TestPresentationPixelsRescaleDefault(unittest.TestCase):
+    """Missing RescaleIntercept defaults to 0 per DICOM PS3.3 C.11.1.1.2."""
+
+    def test_missing_rescale_intercept_defaults_to_zero(self):
+        ge_files = get_dicom_files(TEST_DATA_DIR / "acr" / "GE")
+        dcm = dcmread(ge_files[0])
+        assert "RescaleSlope" not in dcm
+        assert "RescaleIntercept" not in dcm
+
+        raw, rescaled, _ = ACRObject.get_presentation_pixels(dcm)
+
+        np.testing.assert_array_equal(rescaled, raw)
+        assert (raw == 0).all(axis=1).sum() > 0
+        assert (rescaled == 0).all(axis=1).sum() == (raw == 0).all(
+            axis=1
+        ).sum()
+        assert (rescaled == 0).all(axis=0).sum() == (raw == 0).all(
+            axis=0
+        ).sum()
+
+    def test_explicit_rescale_slope_and_intercept(self):
+        ge_files = get_dicom_files(TEST_DATA_DIR / "acr" / "GE")
+        dcm = dcmread(ge_files[0])
+        dcm.RescaleSlope = 2
+        dcm.RescaleIntercept = 10
+
+        raw, rescaled, _ = ACRObject.get_presentation_pixels(dcm)
+
+        expected = np.round(raw.astype(np.float32) * 2 + 10).astype(raw.dtype)
+        np.testing.assert_array_equal(rescaled, expected)
