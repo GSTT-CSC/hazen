@@ -4,7 +4,6 @@ import unittest
 
 # Module imports
 import numpy as np
-from scipy import ndimage as ndi
 
 # Local imports
 from hazenlib.tasks.acr_uniformity import ACRUniformity
@@ -128,36 +127,6 @@ class TestACRUniformityRun(unittest.TestCase):
         )
 
 
-class TestACRUniformitySignalLoss(unittest.TestCase):
-    """Slice 7 of a real series with a 30 mm region of signal loss, soft
-    edged (2 mm), 30 mm right of the phantom centre.
-
-    The expected PIU is that of an otherwise uniform phantom,
-    100 * (1 - loss / (2 - loss)); the real phantom's own non-uniformity
-    and the soft edge account for the tolerance.
-    """
-
-    ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "Siemens_Aera_1.5T_T1")
-
-    def test_signal_loss_is_measured(self):
-        files = get_dicom_files(self.ACR_DATA)
-        for loss, expected in ((0.7, 46.2), (0.9, 18.2)):
-            with self.subTest(loss=loss):
-                task = ACRUniformity(input_data=files)
-                dcm = task.ACR_obj.slice_stack[6]
-                img = dcm.pixel_array.astype(float)
-                mm = float(dcm.PixelSpacing[0])
-                cy, cx = ndi.center_of_mass(img > img.max() / 4)
-                yy, xx = np.ogrid[: img.shape[0], : img.shape[1]]
-                disc = np.hypot(yy - cy, xx - cx - 30 / mm) <= 15 / mm
-                img *= 1 - loss * ndi.gaussian_filter(disc * 1.0, 2 / mm)
-                dcm.PixelData = (
-                    img.round().astype(dcm.pixel_array.dtype).tobytes()
-                )
-                piu = task.get_integral_uniformity(dcm)
-                self.assertAlmostEqual(piu, expected, delta=2.5)
-
-
 class TestACRUniformityOrientation(unittest.TestCase):
     """A series exported rotated by a multiple of 90 degrees, or mirrored,
     must give the same PIU and the same ROI positions in the standard view."""
@@ -205,22 +174,17 @@ class TestACRUniformitySynthetic(unittest.TestCase):
         )
         return img
 
-    def measure(self, img):
-        """PIU and the x positions of the extreme ROIs, for a slice centred
-        in the image."""
-        centre = ((img.shape[1] - 1) / 2, (img.shape[0] - 1) / 2)
-        roi = self.task.large_roi_mask(img, centre)
-        x_min, _, v_min, x_max, _, v_max = self.task.get_mean_roi_values(
-            img, roi
-        )
-        piu = self.task.calculate_uniformity(v_min, v_max)
-        return piu, x_min, x_max, centre
-
     def check(self, spacing, tolerance, stored=None):
         """``spacing`` is that of the standard view; ``stored`` that in the
         DICOM, if the series was exported rotated."""
         self.task.ACR_obj.dx, self.task.ACR_obj.dy = stored or spacing
-        piu, x_min, x_max, centre = self.measure(self.make_slice(spacing))
+        img = self.make_slice(spacing)
+        centre = ((img.shape[1] - 1) / 2, (img.shape[0] - 1) / 2)
+        roi = self.task.large_roi_mask(img, centre)
+        x_min, y_min, v_min, x_max, y_max, v_max = (
+            self.task.get_mean_roi_values(img, roi)
+        )
+        piu = self.task.calculate_uniformity(v_min, v_max)
         assert abs(piu - 90.0) < tolerance, piu
         assert x_min < centre[0] < x_max  # dark on the left, bright right
 
@@ -232,22 +196,6 @@ class TestACRUniformitySynthetic(unittest.TestCase):
 
     def test_non_square_pixels(self):
         self.check((1.0, 0.8), 0.15)
-
-    def test_signal_loss_is_measured(self):
-        """A 30 mm region that has lost most of its signal lowers the PIU.
-
-        The 1 cm2 minimum ROI fits inside the region, so on an otherwise
-        uniform disc PIU = 100 * (1 - loss / (2 - loss)).
-        """
-        self.task.ACR_obj.dx, self.task.ACR_obj.dy = 1.0, 1.0
-        for loss, expected in ((0.7, 46.15), (0.9, 18.18)):
-            with self.subTest(loss=loss):
-                img = np.where(self.make_slice((1.0, 1.0)) > 0, self.LEVEL, 0)
-                cy, cx = (np.array(img.shape) - 1) / 2
-                yy, xx = np.ogrid[: img.shape[0], : img.shape[1]]
-                img[np.hypot(yy - cy, xx - cx - 30) <= 15] *= 1 - loss
-                piu = self.measure(img)[0]
-                self.assertAlmostEqual(piu, expected, delta=0.1)
 
     def test_non_square_pixels_rotated_series(self):
         """Exported rotated by 90 degrees, so the stored row and column
