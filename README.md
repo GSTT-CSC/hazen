@@ -92,7 +92,14 @@ There are two main options for running hazen.
 
 ### 1) Python install and run (CLI)
 
-hazen can be installed with Python 3.11+ (currently supporting 3.11, 3.12, and 3.13). We recommend using [uv](https://docs.astral.sh/uv/) for installation.
+hazen 2.0 needs Python 3.11, 3.12 or 3.13. We recommend using [uv](https://docs.astral.sh/uv/) for installation, and
+adding `--python 3.13` to every install command as shown below. uv then downloads Python 3.13 for hazen if you don't
+have it, without changing any Python already on your computer.
+
+> [!WARNING]
+> **Always include `--python 3.13`.** Without it, uv uses whichever Python it finds first. If that is 3.10 or older,
+> uv quietly installs an old hazen (1.3.4) instead of the latest release that crashes. It gives no error or warning. Check with `hazen --version`, and see
+> [Troubleshooting installation](#troubleshooting-installation) if it does not show the latest release.
 
 #### Installing with uv (recommended)
 
@@ -110,31 +117,52 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
 #### Installing hazen
 
-To always use the most up-to-date release of hazen use:
+For most users, install hazen once:
 
 ```bash
-uvx hazen ...
+uv tool install --python 3.13 hazen
+hazen --version
 ```
-That is, replace any and all hazen commands from `hazen ...` to `uvx hazen ...` like so:
+
+`hazen --version` should print the latest release shown on [PyPI](https://pypi.org/project/hazen/). You can then run
+`hazen ...` from any terminal. To update to a new release later, run:
 
 ```bash
-uvx hazen --help
-uvx hazen --version
-uvx hazen snr tests/data/snr/Philips
+uv tool install --reinstall --python 3.13 hazen
 ```
 
-This will automatically check if there has been an update to hazen and download the latest version.
-If hazen has been updated really recently (i.e. within the last couple of minutes), you can force the use of the absolute latest version with:
+Alternatively, `uvx` runs the latest release without installing it. Replace `hazen ...` with
+`uvx --python 3.13 hazen ...` in every command:
 
 ```bash
-uvx --reinstall hazen
+uvx --python 3.13 hazen --help
+uvx --python 3.13 hazen --version
+uvx --python 3.13 hazen snr tests/data/snr/Philips
 ```
 
-If you'd like to use uv like a more traditional package manager and avoid the automatic updating, you can manually install hazen with:
+uvx checks for a new release and downloads it. If hazen was released only a few minutes ago, add `--reinstall` to make
+sure you get it:
 
 ```bash
-uv tool install hazen
+uvx --reinstall --python 3.13 hazen --version
 ```
+
+##### Troubleshooting installation
+
+If `hazen --version` shows an older version than the latest release, or hazen fails to start with an `ImportError`,
+reinstall it with Python 3.13:
+
+```bash
+uv tool install --reinstall --python 3.13 hazen
+hazen --version
+```
+
+You need `--reinstall` here: without it, uv reports that hazen "is already installed" and keeps the old version.
+`uv tool upgrade hazen` doesn't help either, because it keeps the old Python and reports "Nothing to upgrade".
+
+If `hazen --version` still shows the old version after reinstalling, an older copy of hazen is probably being run
+instead (for example, one installed with `pip` or through Anaconda). Run `uv tool update-shell`, close and reopen the
+terminal, and check again. If it still shows the old version, ask whoever supports hazen at your site.
 
 ##### Using the latest development version
 
@@ -210,7 +238,7 @@ released version. To use the development version with the normal `hazen ...` (or
 as a tool instead (run the same command again with `--reinstall` to update):
 
 ```bash
-uv tool install git+https://github.com/GSTT-CSC/hazen@main
+uv tool install --python 3.13 git+https://github.com/GSTT-CSC/hazen@main
 ```
 
 If you are not using uv, pip works too: `pip install git+https://github.com/GSTT-CSC/hazen@main`.
@@ -222,26 +250,29 @@ recent release number, not the commit, so if you need reproducible results, pin 
 uvx --from git+https://github.com/GSTT-CSC/hazen@<commit-hash> hazen --help
 ```
 
-To go back to the released version, use `uvx hazen ...` as normal, or `uv tool install --reinstall hazen`.
+To go back to the released version, use `uvx --python 3.13 hazen ...` as normal, or
+`uv tool install --reinstall --python 3.13 hazen`.
 
 ##### Hazen Wales
 
 Uses of hazen-wales will need to use `--from hazen-wales` in the command. E.g.
 
 ```bash
-uvx --from hazen-wales hazen --version
+uvx --python 3.13 --from hazen-wales hazen --version
 ```
 
 or alternatively install the hazen-wales tool:
 
 ```bash
-uv tool install hazen-wales
+uv tool install --python 3.13 hazen-wales
 ```
+
+As with hazen, leaving out `--python 3.13` on Python 3.10 or older silently installs hazen-wales 1.3.4.
 
 As an aside, hazen-wales makes use of pre-releases which require the `--pre` flag to use the most up-to-date (and possibly unstable) releases.
 
 ```bash
-uvx --pre --from hazen-wales hazen --version
+uvx --pre --python 3.13 --from hazen-wales hazen --version
 ```
 
 #### Running hazen via CLI
