@@ -9,7 +9,7 @@ If, however, you are interested in using or contributing to the *hazen web app*,
 Prerequisites
 -------------
 
-* Python v3.11-3.13
+* Python 3.11, 3.12 or 3.13 (uv can download Python 3.13 for you, see below)
 * Git
 * uv
 * Docker (optional)
@@ -31,18 +31,23 @@ The fastest way to run *hazen* without permanently installing it is using ``uvx`
    # powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 
    # Then run hazen directly (no install needed):
-   uvx hazen --help
-   uvx hazen snr tests/data/snr/Philips
+   uvx --python 3.13 hazen --help
+   uvx --python 3.13 hazen snr tests/data/snr/Philips
 
 This downloads and runs the latest version in a temporary environment. To force the absolute latest version (bypassing cache):
-``uvx --reinstall hazen <command>``
+``uvx --reinstall --python 3.13 hazen <command>``
+
+.. warning::
+   Always include ``--python 3.13``. Without it, uv uses whichever Python it finds first. If that is Python 3.10
+   or older, uv quietly installs an old *hazen* (1.3.4) instead of the latest release, with no error or warning.
+   See `Troubleshooting installation`_.
 
 .. note::
    For the Wales-specific version (*hazen-wales*), use ``--from hazen-wales``:
    
    .. code-block:: bash
    
-      uvx --from hazen-wales hazen --help
+      uvx --python 3.13 --from hazen-wales hazen --help
 
 Install with uv (recommended)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -50,15 +55,40 @@ To install *hazen* permanently using ``uv`` (recommended for most users):
 
 .. code-block:: bash
 
-   uv tool install hazen
+   uv tool install --python 3.13 hazen
    
    # Or for the Wales-specific version:
-   uv tool install hazen-wales
+   uv tool install --python 3.13 hazen-wales
 
-   # Verify installation
-   hazen --help
+   # Verify installation: this should print the latest release shown on PyPI
+   hazen --version
 
-This installs *hazen* in an isolated environment and adds it to your PATH.
+This installs *hazen* in an isolated environment and adds it to your PATH. ``--python 3.13`` makes uv use
+Python 3.13 for *hazen*, and download it if needed, without changing any Python already on your computer.
+
+To update to a new release later:
+
+.. code-block:: bash
+
+   uv tool install --reinstall --python 3.13 hazen
+
+Troubleshooting installation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+If ``hazen --version`` shows an older version than the latest release, or *hazen* fails to start with
+``ImportError: numpy.core.multiarray failed to import``, uv installed *hazen* with an unsupported Python and
+fell back to an old release. Reinstall it with Python 3.13:
+
+.. code-block:: bash
+
+   uv tool install --reinstall --python 3.13 hazen
+   hazen --version
+
+You need ``--reinstall`` here: without it, uv reports that *hazen* "is already installed" and keeps the old version.
+``uv tool upgrade hazen`` doesn't help either, because it keeps the old Python and reports "Nothing to upgrade".
+
+If ``hazen --version`` still shows the old version, an older copy of *hazen* (for example, one installed with
+``pip`` or through Anaconda) is probably being run instead. Run ``uv tool update-shell``, close and reopen the
+terminal, and check again.
 
 Development install (clone repository)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -121,9 +151,9 @@ Alternatively, hazen can be installed using ``pip`` in a virtual environment, th
    python3 -m venv ./hazen-venv
    source hazen-venv/bin/activate
 
-   # Install hazen in editable mode with dev dependencies
+   # Install hazen in editable mode with dev dependencies (needs pip 25.1 or later)
    pip install --upgrade pip setuptools wheel
-   pip install -e ".[dev]"
+   pip install -e . --group dev
 
    # Run tests to ensure everything is working
    pytest tests/
@@ -550,6 +580,11 @@ its headers:
 - On Siemens, only the distortion-corrected series (``DIS2D`` in
   ``ImageType``) of each plane is analysed. ``ImageType`` wins over an ``_ND``
   suffix in the name; a mismatch is warned about.
+  Enhanced (multi-frame) exports are read too: their ``ImageType`` has
+  neither marker, so the per-frame Siemens private copy of it is used.
+- Objects that are not images (presentation states, reports) and second
+  copies of an image (the same series exported into two folders) are
+  skipped.
 
 Everything else is listed in the summary but not analysed:
 
@@ -566,7 +601,8 @@ Everything else is listed in the summary but not analysed:
      - RF noise, B0 field map and breast NONSUP / FATSUP series, kept for a
        physicist to view (description contains ``noise``, ``field_map``,
        ``fieldmap``, ``b0_map``, ``b0map``, ``nonsup``, ``nosup``,
-       ``non_sup``, ``fatsup``, ``fat_sup`` or ``fat sup``)
+       ``non_sup``, ``fatsup``, ``fat_sup``, ``fat sup`` or ``suppress``, or
+       ``sup`` on its own as in ``SUP`` and ``NO_SUP``)
    * - unknown
      - Anything else, with a warning naming the series
    * - ignored
