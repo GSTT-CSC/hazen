@@ -439,28 +439,45 @@ GSTT ACR Protocol (acr_gstt)
 session folder and writes the results to a single workbook. Unlike
 ``acr_all`` (T1, T2 and sagittal localiser), all GSTT acquisitions use the same
 T1 sequence and differ only by coil, plane and reconstruction filters, so each
-acquisition is identified by the name of its folder.
+acquisition is identified by its name.
 
 .. code-block:: bash
 
    hazen acr_gstt /path/to/session
 
-Folder Naming
-"""""""""""""
-Place each acquisition in a subfolder of the session folder named after its
-role. Names are matched ignoring case and separators (``HEAD1``, ``head-1`` and
+Preparing the Session Folder
+""""""""""""""""""""""""""""
+Export the whole exam to one folder with the scanner's standard DICOM export
+(classic or enhanced, with or without a ``DICOMDIR``, any folder nesting) and
+run ``hazen acr_gstt`` on that folder. The scan names must contain the role
+names in the table below (``Head_1`` ... ``Body_Cor_4``), as in the GSTT
+ExamCard. hazen groups the images into series and matches each series on its
+SeriesDescription, or its ProtocolName if that has no role. Other series
+(surveys, coil tests, ``DelRec`` copies) are listed and ignored, and objects
+that are not MR images (presentation states, ExamCards) are skipped. If two
+series match one role, the newer is used and the other is named in a warning.
+The log lists the series used for each role and any role not found. Your
+files are not changed.
+
+Alternatively, place each acquisition in a subfolder of the session folder
+named after its role. If any subfolder is named after a role, only role
+subfolders are used and the DICOM headers are not matched. Two folders matching
+the same role (e.g. ``HEAD2`` and ``HEAD2_rep``) stop the run, so rename or
+move the one not to use. Other folders (e.g. RF noise) are listed and ignored.
+
+Names are matched ignoring case and separators (``HEAD1``, ``head-1`` and
 ``Head_1`` are equivalent). The plane can come before or after the number, with
-``ax`` or ``axial`` accepted for ``Tra``, and anything after a trailing
-separator is ignored, so ``BODY1_ax``, ``BODY4_sag_rotMAT`` and ``Body_Sag_4``
-are all recognised. Two folders matching the same role (e.g. ``HEAD2`` and
-``HEAD2_rep``) stop the run, so rename or move the one not to use. Other folders
-(e.g. RF noise) are listed and ignored.
+``ax``, ``axial`` or ``trans`` accepted for ``Tra``, and the number may be
+zero-padded (``Head_01``). ``WIP``, ``ACR`` and ``QA`` prefixes (Philips adds
+``WIP`` to scans of unapproved ExamCards) and anything after a trailing
+separator are ignored, so ``WIP Head_1``, ``BODY1_ax``, ``BODY4_sag_rotMAT``
+and ``Body_Sag_4`` are all recognised.
 
 .. list-table::
    :header-rows: 1
    :widths: 25 75
 
-   * - Folder
+   * - Role
      - Acquisition
    * - ``Head_1``, ``Head_2``
      - Head coil, no filters (repeat pair)

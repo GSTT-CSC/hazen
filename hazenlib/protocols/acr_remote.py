@@ -20,6 +20,7 @@ from pathlib import Path
 # Module imports
 import pydicom
 from pydicom.errors import InvalidDicomError
+from pydicom.uid import EnhancedMRImageStorage, MRImageStorage
 
 # Local imports
 from hazenlib.protocols.engine import (
@@ -253,7 +254,8 @@ def _read_series(path: Path) -> list[tuple[pydicom.Dataset, list[str]]]:
 
     Report folders, non-DICOM files, DICOM files without a series (e.g.
     DICOMDIR), objects that are not images (presentation states,
-    reports) and second copies of an image are skipped. A DICOMDIR listing images that are not on disk is warned
+    reports, vendor private objects) and second copies of an image are
+    skipped. A DICOMDIR listing images that are not on disk is warned
     about.
 
     Returns:
@@ -276,7 +278,12 @@ def _read_series(path: Path) -> list[tuple[pydicom.Dataset, list[str]]]:
         if uid is None:
             _check_dicomdir(file, dcm, path)
             continue
-        if "Rows" not in dcm:  # not an image: presentation state, report
+        # Not an MR image: presentation state, report, Philips ExamCard or
+        # private series data (which has Rows but no pixels)
+        if "Rows" not in dcm or dcm.get("SOPClassUID") not in (
+            MRImageStorage,
+            EnhancedMRImageStorage,
+        ):
             continue
         instance = dcm.get("SOPInstanceUID")
         if instance is not None:

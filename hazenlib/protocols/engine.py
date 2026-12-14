@@ -51,6 +51,7 @@ REPORT_DIR_NAME = "hazen_report"
 
 PLANE_ALIASES = {
     "transverse": "tra",
+    "trans": "tra",
     "axial": "tra",
     "tra": "tra",
     "ax": "tra",
@@ -401,8 +402,8 @@ class SessionProtocol:
                 "measured_slice_width": width if measured else None,
             }
             if step.subtract in self.session.roles:
-                kwargs["subtract"] = str(
-                    self.session.roles[step.subtract].path,
+                kwargs["subtract"] = list(
+                    self.session.roles[step.subtract].files,
                 )
             snr_jobs.append((step, kwargs))
 

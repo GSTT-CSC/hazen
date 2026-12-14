@@ -202,6 +202,13 @@ Check the unreleased changes below to decide whether you need them.
   Philips or GE rules are chosen from the DICOM headers, and SNR is normalised with the measured slice thickness.
   `acr_all` is unchanged. Adds `openpyxl` as a dependency. See the [getting started
   guide](https://hazen.readthedocs.io/en/latest/gettingstarted.html) for folder names and outputs.
+- **`acr_gstt` runs on a scanner's DICOM export.** Export the whole exam to one folder with the scanner's standard
+  DICOM export (classic or enhanced, with or without a `DICOMDIR`) and run `hazen acr_gstt` on it: series are matched
+  on their SeriesDescription (or ProtocolName), so scan names must contain the role names (`Head_1` ... `Body_Cor_4`).
+  Surveys, coil tests and other series are listed and ignored, and if two series match one role the newer is used.
+  Role-named subfolders still work and take priority. Names may now have a `WIP`, `ACR` or `QA` prefix, a
+  zero-padded number (`Head_01`) or `trans` for the plane. `acr_remote` now also skips Philips private objects,
+  which have no pixel data.
 - **New `acr_remote` command for remotely acquired ACR QA.** `hazen acr_remote /path/to/export` runs the ACR part of
   the NHSBSP breast-screening MRI QA on a site's export as it arrives: series are matched on their DICOM headers
   (`ACR_TRA`, `ACR Axial`, `acr-coronal`, ...), not folder names. SNR, uniformity, ghosting, slice thickness, slice

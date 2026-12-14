@@ -22,6 +22,7 @@ import openpyxl
 import pydicom
 import pytest
 from PIL import Image as PILImage
+from pydicom.uid import GrayscaleSoftcopyPresentationStateStorage, generate_uid
 
 # Local imports
 import hazenlib
@@ -45,11 +46,14 @@ from hazenlib.protocols.outputs import (
 from hazenlib.types import Measurement, Result
 from hazenlib.utils import wait_on_parallel_results
 from tests import TEST_DATA_DIR, mock_detect_orientation
+from tests.test_acr_remote import make_dicomdir
 
 SUPPORTED = ACRGSTTProtocol.supported_vendors
 
 SIEMENS_T1 = TEST_DATA_DIR / "acr" / "Siemens_Sola_1.5T_T1"
 GE_T1 = TEST_DATA_DIR / "acr" / "GE_Artist_1.5T_T1"
+SIEMENS_ENHANCED = SIEMENS_T1  # one Enhanced MR Image Storage file
+LOGGER = "hazenlib.protocols.acr_gstt"
 PHILIPS_SESSION = (
     TEST_DATA_DIR / "acr" / "Philips_Ingenia_Ambition_1.5T_all_series"
 )
@@ -61,6 +65,38 @@ def make_session(root: Path, roles: dict[str, Path]) -> Path:
     for name, src in roles.items():
         (root / name).symlink_to(src, target_is_directory=True)
     return root
+
+
+def copy_series(
+    src: Path,
+    dest: Path,
+    *,
+    n: int | None = None,
+    pixels: bool = True,
+    **tags: object,
+) -> list[Path]:
+    """Copy *src* into *dest* as a new series, with header edits.
+
+    A tag set to None is deleted. Files are numbered IM_0001... across
+    the folder, as in a flat scanner export.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    tags = {"SeriesInstanceUID": generate_uid(), **tags}
+    out = []
+    for f in sorted(p for p in src.iterdir() if p.is_file())[:n]:
+        ds = pydicom.dcmread(f, stop_before_pixels=not pixels)
+        ds.SOPInstanceUID = generate_uid()
+        for keyword, value in tags.items():
+            if value is None:
+                delattr(ds, keyword)
+            else:
+                setattr(ds, keyword, value)
+        ds.file_meta.MediaStorageSOPClassUID = ds.SOPClassUID
+        ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
+        path = dest / f"IM_{len(list(dest.iterdir())) + 1:04d}"
+        ds.save_as(path, enforce_file_format=True)
+        out.append(path)
+    return out
 
 
 def fake_result(task: str, *measurements: Measurement) -> Result:
@@ -98,40 +134,63 @@ def fake_init_task(task_name: str, files: list, **kwargs) -> Mock:
 class TestRoleMatching(unittest.TestCase):
     """Folder names map to roles regardless of case, separators and order."""
 
-    def test_matches(self) -> None:
+    def test_names(self) -> None:
         for name, role in {
             "Head_1": "Head_1",
             "HEAD1": "Head_1",
             "head-5": "Head_5",
+            "Head_tra_1": "Head_1",
+            "head tra 1": "Head_1",
+            "Head_1_tra": "Head_1",
+            "Head_axial_1": "Head_1",
+            "Head1_ax": "Head_1",
+            "HEAD2_rep": "Head_2",
             "Body_Sag_4": "Body_Sag_4",
             "body sag 4": "Body_Sag_4",
             "BODY_TRA_1": "Body_Tra_1",
             "Body_Ax_1": "Body_Tra_1",
             "BODY1_ax": "Body_Tra_1",
+            "Body_Tra1": "Body_Tra_1",
+            "Body1_tra": "Body_Tra_1",
+            "Body_axial_1": "Body_Tra_1",
+            "Body-tra-1": "Body_Tra_1",
             "BODY2_cor": "Body_Cor_2",
             "body3 axial": "Body_Tra_3",
+            "body cor3 SENSE": "Body_Cor_3",
             "BODY4_sag_rotMAT": "Body_Sag_4",
             "Body_Sag_4_rotated": "Body_Sag_4",
-            "HEAD2_rep": "Head_2",
-            "Head1_ax": "Head_1",
+            # Scanner series descriptions
+            "WIP Head_1": "Head_1",
+            "ACR_Head_1": "Head_1",
+            "WIP ACR Head_1": "Head_1",
+            "QA_Body_tra_1": "Body_Tra_1",
+            "Head_01": "Head_1",
+            "Body_trans_1": "Body_Tra_1",
+            # Suffixes are ignored: of a Siemens ND copy and its corrected
+            # series, discovery keeps the newer
+            "Head_1_ND": "Head_1",
+            # No role
+            "RF_noise1": None,
+            "Head_6": None,
+            "Head_12": None,
+            "Body_Sag_5": None,
+            "Body_tra_5": None,
+            "BODY1": None,  # no plane
+            "Body_1": None,
+            "Body_Sag_1_cor": None,  # two planes
+            "Head_Sag_1": None,
+            "Head_T1_1": None,
+            "Body1axx": None,
+            "my_Head_1": None,
+            "DelRec - Head_1": None,
+            "Survey": None,
+            "T1W_FFE": None,
+            "coil_image_test": None,
+            "knee_coil_test": None,
+            "DelRec - knee_coil_test": None,
         }.items():
             with self.subTest(name=name):
                 self.assertEqual(match_role(name), role)
-
-    def test_non_matches(self) -> None:
-        for name in (
-            "RF_noise1",
-            "Head_6",
-            "Head_12",
-            "Body_Sag_5",
-            "BODY1",  # no plane
-            "Body_Sag_1_cor",  # two planes
-            "Head_Sag_1",
-            "Body1axx",
-            "my_Head_1",
-        ):
-            with self.subTest(name=name):
-                self.assertIsNone(match_role(name))
 
     def test_role_count(self) -> None:
         self.assertEqual(len(ROLES), 17)
@@ -284,6 +343,153 @@ class TestSessionAndVendor(unittest.TestCase):
             ACRGSTTProtocol(self.tmp / "s")
 
 
+class TestSeriesDiscovery(unittest.TestCase):
+    """Roles matched on the headers of a scanner export."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.root = self.tmp / "26082815"
+
+    def series(self, role: str, dest: Path, **tags: Any) -> list[Path]:
+        return copy_series(PHILIPS_SESSION / role, dest, **tags)
+
+    def test_flat_export(self) -> None:
+        flat = self.root / "15440002"
+        head = self.series(
+            "Head_1",
+            flat,
+            SeriesDescription="WIP Head_1",
+            ProtocolName="Head_2",  # SeriesDescription wins
+            SeriesNumber=201,
+        )
+        self.series("Head_2", flat, SeriesDescription="Survey")
+        self.series("Head_3", flat, SeriesDescription="DelRec - Head_1")
+        # Matched on ProtocolName when SeriesDescription has no role
+        self.series(
+            "Body_Sag_4",
+            flat,
+            SeriesDescription="sT1",
+            ProtocolName="Body_sag_4",
+            SeriesNumber=1601,
+        )
+        # A presentation state (SeriesNumber 0) named like a role, and a
+        # Philips private object in Head_1's series: Rows but no pixels
+        copy_series(
+            flat,
+            self.tmp / "objects",
+            n=1,
+            pixels=False,
+            SOPClassUID=GrayscaleSoftcopyPresentationStateStorage,
+            SeriesNumber=0,
+            SeriesDescription="Body_Sag_3",
+            Rows=None,
+        )
+        copy_series(
+            flat,
+            self.tmp / "objects",
+            n=1,
+            pixels=False,
+            SOPClassUID="1.3.46.670589.11.0.0.12.2",
+            SeriesInstanceUID=pydicom.dcmread(head[0]).SeriesInstanceUID,
+        )
+        for f in (self.tmp / "objects").iterdir():
+            f.rename(flat / f"PS_{f.name}")
+
+        with self.assertLogs(LOGGER, "INFO") as logs:
+            session = ACRGSTTProtocol.discover(self.root)
+        self.assertEqual(
+            {name: rs.series_number for name, rs in session.roles.items()},
+            {"Head_1": "201", "Body_Sag_4": "1601"},
+        )
+        self.assertEqual(
+            sorted(Path(f).name for f in session.roles["Head_1"].files),
+            [f.name for f in head],
+        )
+        self.assertEqual(session.roles["Head_1"].path, flat.resolve())
+        self.assertEqual(
+            sorted(ls.series_description for ls in session.listed),
+            ["DelRec - Head_1", "Survey"],
+        )
+        log = "\n".join(logs.output)
+        self.assertIn("Series 201 'WIP Head_1' is Head_1", log)
+        self.assertIn("do not match a role: series", log)
+        self.assertIn("No series found for Head_2, Head_3,", log)
+
+    def test_nested_with_and_without_dicomdir(self) -> None:
+        for dicomdir in (False, True):
+            with self.subTest(dicomdir=dicomdir):
+                root = self.tmp / str(dicomdir)
+                head = self.series(
+                    "Head_1",
+                    root / "DICOM" / "0001" / "0001",
+                    SeriesDescription="Head_1",
+                )
+                enhanced = copy_series(
+                    SIEMENS_ENHANCED,
+                    root / "DICOM" / "0002" / "0001",
+                    SeriesDescription="Head_3",
+                )
+                if dicomdir:
+                    make_dicomdir(
+                        root,
+                        {
+                            "Head_1": [
+                                f.relative_to(root).as_posix() for f in head
+                            ],
+                            "Head_3": [
+                                enhanced[0].relative_to(root).as_posix(),
+                            ],
+                        },
+                    )
+                with self.assertLogs(LOGGER, "WARNING") as logs:
+                    session = ACRGSTTProtocol.discover(root)
+                self.assertEqual(
+                    {n: len(rs.files) for n, rs in session.roles.items()},
+                    {"Head_1": 11, "Head_3": 1},
+                )
+                self.assertNotIn("DICOMDIR", "\n".join(logs.output))
+
+    def test_role_folders_take_priority(self) -> None:
+        make_session(self.root, {"Head_1": SIEMENS_T1})
+        self.series(
+            "Body_Sag_4",
+            self.root / "export",
+            SeriesDescription="Body_Sag_4",
+        )
+        session = ACRGSTTProtocol.discover(self.root)
+        self.assertEqual(list(session.roles), ["Head_1"])
+        self.assertEqual([ls.path.name for ls in session.listed], ["export"])
+
+    def test_newer_of_two_series_is_used(self) -> None:
+        # Siemens numbers the distortion-corrected series after its ND copy
+        self.series(
+            "Head_4",
+            self.root / "a",
+            SeriesDescription="Head_4",
+            SeriesNumber=4001,
+        )
+        self.series(
+            "Head_4",
+            self.root / "b",
+            SeriesDescription="Head_4_ND",
+            SeriesNumber=3001,
+        )
+        with self.assertLogs(LOGGER, "WARNING") as logs:
+            session = ACRGSTTProtocol.discover(self.root)
+        self.assertEqual(session.roles["Head_4"].series_number, "4001")
+        self.assertEqual(
+            [ls.series_description for ls in session.listed], ["Head_4_ND"]
+        )
+        self.assertIn("the newer of two candidates", logs.output[0])
+
+    def test_two_scanners_raise(self) -> None:
+        self.series("Head_1", self.root, DeviceSerialNumber="A")
+        self.series("Head_2", self.root, DeviceSerialNumber="B")
+        with self.assertRaisesRegex(ValueError, "more than one scanner"):
+            ACRGSTTProtocol.discover(self.root)
+
+
 @patch("hazenlib.protocols.engine.init_task", side_effect=fake_init_task)
 class TestRun(unittest.TestCase):
     """Staging, skipping and failure handling, with tasks mocked out."""
@@ -365,12 +571,13 @@ class TestRun(unittest.TestCase):
         )
 
     def test_snr_uses_measured_slice_width(self, init: Mock) -> None:
-        _, outcomes = self.run_protocol()
+        protocol, outcomes = self.run_protocol()
         snr_call = self.snr_call(init)
         self.assertEqual(snr_call.kwargs["measured_slice_width"], 4.6)
+        # The repeat's files, not its folder, which may hold every series
         self.assertEqual(
-            Path(snr_call.kwargs["subtract"]),
-            self.root.resolve() / "Head_2",
+            snr_call.kwargs["subtract"],
+            list(protocol.session.roles["Head_2"].files),
         )
         snr = self.outcome(outcomes, "Head_1", "snr")
         self.assertEqual(snr.slice_width, 4.6)
