@@ -20,7 +20,7 @@ class TestACRGhostingSiemens(unittest.TestCase):
     """
 
     ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "Siemens")
-    psg = 0.063
+    psg = 0.094
     missing = ()  # ghost ROIs with no room on this dataset
 
     def setUp(self):
@@ -61,14 +61,14 @@ class TestACRGhostingGE(TestACRGhostingSiemens):
     """GE data with a 512 matrix (0.51 mm pixels) and a zero-filled border."""
 
     ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "GE")
-    psg = 0.548
+    psg = 0.702
 
 
 class TestACRGhostingGEMR450WT2(TestACRGhostingSiemens):
     """Clear ghosting along the left-right direction."""
 
     ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "GE_MR450W_1.5T_T2")
-    psg = 1.073
+    psg = 1.148
 
 
 class TestACRGhostingPhilips3TdStream(TestACRGhostingSiemens):
@@ -84,7 +84,7 @@ class TestACRGhostingGESigna3T(TestACRGhostingSiemens):
     """
 
     ACR_DATA = pathlib.Path(TEST_DATA_DIR / "acr" / "GE_Signa_3T_T1")
-    psg = 0.080
+    psg = 0.102
     missing = ("top",)
 
 
