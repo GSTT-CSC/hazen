@@ -16,8 +16,9 @@ a single positional directory argument. That is:
 
 hazen acr_all /path/to/T1 /path/to/T2 /path/to/SagittalLocaliser
 
-The acr_gstt command runs the GSTT ACR QA protocol on a single session
-folder whose subfolders are named by role (Head_1 ... Body_Cor_4):
+The acr_gstt command runs the GSTT ACR QA protocol on a scanner's DICOM
+export of the exam, whose scan names contain the role names (Head_1 ...
+Body_Cor_4), or on a folder whose subfolders are named by role:
 
 hazen acr_gstt /path/to/session
 
@@ -365,9 +366,12 @@ def get_parser() -> argparse.ArgumentParser:
         "acr_gstt",
         help="Run the GSTT ACR QA protocol on a session folder.",
         description=(
-            "Run the GSTT ACR QA protocol on a session folder containing"
-            " one subfolder per acquisition, named by role: Head_1 ..."
-            " Head_5, Body_Tra_1 ... Body_Cor_4."
+            "Run the GSTT ACR QA protocol on a scanner's DICOM export of"
+            " the exam (classic or enhanced, any folder layout). Series are"
+            " matched on their SeriesDescription or ProtocolName, which"
+            " must contain the role: Head_1 ... Head_5, Body_Tra_1 ..."
+            " Body_Cor_4. Alternatively, give a folder with one subfolder"
+            " per acquisition named by role."
         ),
         parents=[common_parser, session_parser],
     )

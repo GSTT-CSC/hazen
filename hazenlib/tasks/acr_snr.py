@@ -86,7 +86,7 @@ class ACRSNR(HazenTask):
 
     def __init__(
         self,
-        subtract: Path | str | None = None,
+        subtract: Path | str | list[str] | None = None,
         measured_slice_width: float | None = None,
         orientation: tuple[int, bool] | None = None,
         orientation2: tuple[int, bool] | None = None,
@@ -112,14 +112,10 @@ class ACRSNR(HazenTask):
         with contextlib.suppress(TypeError):
             self.measured_slice_width = float(measured_slice_width)
 
-        # subtract is expected to be a path to a folder
-        try:
-            self.subtract = Path(subtract)
-        except TypeError:
-            self.subtract = None
-        else:
-            if not self.subtract.is_dir():
-                self.subtract = None
+        # subtract is a folder or the files of the second series
+        if isinstance(subtract, (str, Path)) and Path(subtract).is_dir():
+            subtract = get_dicom_files(str(subtract))
+        self.subtract = subtract if isinstance(subtract, list) else None
 
     # ------------------------------------------------------------------
     # Task
@@ -177,10 +173,8 @@ class ACRSNR(HazenTask):
                 traceback.print_exc(file=sys.stdout)
         # SUBTRACTION METHOD
         else:
-            # Use the shared helper to get all DICOM files from the directory provided
-            filepaths = get_dicom_files(Path(self.subtract))
             acr_obj2 = ACRObject(
-                [dcmread(dicom) for dicom in filepaths], self.orientation2
+                [dcmread(dicom) for dicom in self.subtract], self.orientation2
             )
             snr_dcm2 = acr_obj2.slice_stack[self.SLICE_INDEX]
 
