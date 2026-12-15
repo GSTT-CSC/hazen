@@ -1,8 +1,10 @@
 """GSTT ACR Large Phantom QA protocol.
 
 Runs every hazen measurement required by the GSTT ACR work instruction
-on one session folder. Each acquisition sits in a subfolder named after
-its role, see :func:`match_role` for the names accepted.
+on one session folder: a scanner's DICOM export of the exam, whose series
+are matched on their SeriesDescription (or ProtocolName), or a folder with
+one subfolder per acquisition named after its role. See :func:`match_role`
+for the names accepted.
 
 ======================  ==================================================
 Role                    Acquisition
@@ -40,6 +42,11 @@ from pathlib import Path
 import pydicom
 
 # Local imports
+from hazenlib.protocols.acr_remote import (
+    _check_one_scanner,
+    _newness,
+    _read_series,
+)
 from hazenlib.protocols.engine import (
     PLANE_ALIASES,
     PLANE_PATTERN,
@@ -83,26 +90,30 @@ ROLES: tuple[Role, ...] = (
 ROLES_BY_NAME = {r.name: r for r in ROLES}
 
 _SEP = r"[\W_]*"
-# Coil, then the plane before or after the number, then an optional
-# suffix after a separator, e.g. Body_Sag_4, BODY4_sag_rotMAT, HEAD2_rep
+# Optional WIP/ACR/QA prefixes (Philips adds "WIP " to scans of unapproved
+# ExamCards), the coil, then the plane before or after the number, then an
+# optional suffix after a separator, e.g. Body_Sag_4, BODY4_sag_rotMAT,
+# HEAD2_rep, WIP Head_01
 _ROLE_PATTERN = re.compile(
+    r"(?:(?:wip|acr|qa)[\W_]+)*"
     rf"(?P<coil>head|body){_SEP}"
     rf"(?:(?P<plane_before>{PLANE_PATTERN}){_SEP})?"
-    rf"(?P<number>\d)"
+    rf"0?(?P<number>\d)"
     rf"(?:{_SEP}(?P<plane_after>{PLANE_PATTERN}))?"
     r"(?:[\W_]+.*)?",
     re.IGNORECASE,
 )
 
 
-def match_role(folder_name: str) -> str | None:
-    """Return the role a folder name refers to, or None.
+def match_role(name: str) -> str | None:
+    """Return the role a folder name or series description refers to.
 
     Case and separators are ignored, the plane may come before or after
-    the number (``ax``/``axial`` for ``tra``) and anything after a
-    trailing separator is ignored.
+    the number (``ax``/``axial``/``trans`` for ``tra``), the number may
+    be zero-padded, ``WIP``/``ACR``/``QA`` prefixes and anything after a
+    trailing separator are ignored. Returns None if there is no match.
     """
-    found = _ROLE_PATTERN.fullmatch(folder_name)
+    found = _ROLE_PATTERN.fullmatch(name)
     if found is None:
         return None
     before, after = found["plane_before"], found["plane_after"]
@@ -153,11 +164,17 @@ class ACRGSTTProtocol(SessionProtocol):
 
     @classmethod
     def discover(cls, path: str | Path) -> Session:
-        """Identify the role subfolders of a session folder.
+        """Identify the role of each acquisition in a session folder.
+
+        Subfolders named by role are used if there are any. Otherwise
+        every series under *path* is matched on its SeriesDescription,
+        or its ProtocolName, and of two series for one role the newer is
+        used, as in ``acr_remote``.
 
         Raises:
             NotADirectoryError: If *path* is not a folder.
-            ValueError: If two subfolders map to the same role.
+            ValueError: If two subfolders map to the same role, or the
+                series come from more than one scanner.
 
         """
         path = Path(path).resolve()
@@ -165,16 +182,43 @@ class ACRGSTTProtocol(SessionProtocol):
             msg = f"Session folder not found: {path}"
             raise NotADirectoryError(msg)
 
-        folders: dict[str, RoleSeries] = {}
-        ignored: list[Path] = []
-        for sub in sorted(
+        subfolders = sorted(
             p
             for p in path.iterdir()
             if p.is_dir() and p.name != REPORT_DIR_NAME
-        ):
+        )
+        if any(match_role(p.name) for p in subfolders):
+            found, ignored = cls._discover_folders(subfolders)
+        else:
+            found, ignored = cls._discover_series(path)
+
+        if ignored:
+            logger.warning(
+                "Ignoring folders or series that do not match a role: %s",
+                ", ".join(
+                    f"series {ls.series_number} {ls.series_description!r}"
+                    if ls.series_number
+                    else ls.path.name
+                    for ls in ignored
+                ),
+            )
+        missing = [r.name for r in cls.roles if r.name not in found]
+        if missing:
+            logger.warning("No series found for %s", ", ".join(missing))
+        ordered = {r.name: found[r.name] for r in cls.roles if r.name in found}
+        return Session(path, ordered, tuple(ignored))
+
+    @staticmethod
+    def _discover_folders(
+        subfolders: list[Path],
+    ) -> tuple[dict[str, RoleSeries], list[ListedSeries]]:
+        """Match subfolders named by role."""
+        folders: dict[str, RoleSeries] = {}
+        ignored: list[ListedSeries] = []
+        for sub in subfolders:
             role = match_role(sub.name)
             if role is None:
-                ignored.append(sub)
+                ignored.append(ListedSeries("ignored", sub))
                 continue
             if role in folders:
                 msg = (
@@ -186,24 +230,62 @@ class ACRGSTTProtocol(SessionProtocol):
             files = tuple(sorted(get_dicom_files(str(sub))))
             if not files:
                 logger.warning("No DICOM images in %s - ignoring", sub)
-                ignored.append(sub)
+                ignored.append(ListedSeries("ignored", sub))
                 continue
             folders[role] = _read_role_series(
                 ROLES_BY_NAME[role],
                 sub,
                 files,
             )
+        return folders, ignored
 
-        if ignored:
-            logger.warning(
-                "Ignoring folders that do not match a role: %s",
-                ", ".join(p.name for p in ignored),
+    @staticmethod
+    def _discover_series(
+        path: Path,
+    ) -> tuple[dict[str, RoleSeries], list[ListedSeries]]:
+        """Match the series of an export on their headers, newest last."""
+        series = sorted(_read_series(path), key=lambda s: _newness(s[0]))
+        _check_one_scanner([dcm for dcm, _ in series])
+        found: dict[str, RoleSeries] = {}
+        ignored: list[ListedSeries] = []
+        for dcm, files in series:
+            description = str(dcm.get("SeriesDescription", ""))
+            number = str(dcm.get("SeriesNumber", ""))
+            folder = Path(files[0]).parent
+            role = match_role(description) or match_role(
+                str(dcm.get("ProtocolName", "")),
             )
-        ordered = {
-            r.name: folders[r.name] for r in cls.roles if r.name in folders
-        }
-        listed = tuple(ListedSeries("ignored", p) for p in ignored)
-        return Session(path, ordered, listed)
+            if role is None:
+                ignored.append(
+                    ListedSeries("ignored", folder, description, number),
+                )
+                continue
+            if role in found:
+                older = found[role]
+                logger.warning(
+                    "Using series %s %r for %s, the newer of two"
+                    " candidates; ignoring series %s %r",
+                    number,
+                    description,
+                    role,
+                    older.series_number,
+                    older.series_description,
+                )
+                ignored.append(
+                    ListedSeries(
+                        "ignored",
+                        older.path,
+                        older.series_description,
+                        older.series_number,
+                    ),
+                )
+            logger.info("Series %s %r is %s", number, description, role)
+            found[role] = _read_role_series(
+                ROLES_BY_NAME[role],
+                folder,
+                tuple(files),
+            )
+        return found, ignored
 
     @classmethod
     def build_steps(cls, vendor: str) -> tuple[Step, ...]:
