@@ -165,8 +165,10 @@ class ACRUniformity(HazenTask):
         """Boolean mask of the large ROI.
 
         A 195 cm2 circle centred on the phantom, without the pixels within
-        DARK_MARGIN mm of anything darker than DARK_FRACTION of the median
-        signal in the circle (the edge of the notch, air bubbles).
+        DARK_MARGIN mm of dark regions (darker than DARK_FRACTION of the
+        median signal in the circle) that extend outside the circle: the
+        edge of the notch. Dark regions wholly inside the circle are signal
+        loss and stay in the ROI, so they lower the PIU.
 
         Args:
             img (np.ndarray): slice 7 in the standard view.
@@ -178,8 +180,12 @@ class ACRUniformity(HazenTask):
         y_mm = (rows - centre[1]) * row_sp - self.LARGE_ROI_OFFSET
         circle = x_mm**2 + y_mm**2 <= self.r_large**2
         dark = img < self.DARK_FRACTION * np.median(img[circle])
+        # Only dark regions reaching in from outside the circle are the
+        # notch; those wholly inside it are signal loss to be measured.
+        labels, _ = ndi.label(dark)
+        notch = np.isin(labels, np.unique(labels[dark & ~circle]))
         near_dark = (
-            ndi.distance_transform_edt(~dark, sampling=self.ACR_obj.spacing)
+            ndi.distance_transform_edt(~notch, sampling=self.ACR_obj.spacing)
             <= self.DARK_MARGIN
         )
         excluded = circle & near_dark
