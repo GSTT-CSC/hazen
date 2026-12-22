@@ -29,6 +29,9 @@ jobs:
           - os: ubuntu-latest
             shell: bash
             python-version: '3.13'
+          - os: ubuntu-latest
+            shell: bash
+            python-version: '3.14'
           - os: windows-latest
             shell: pwsh
             python-version: '3.11'
@@ -38,6 +41,9 @@ jobs:
           - os: windows-latest
             shell: pwsh
             python-version: '3.13'
+          - os: windows-latest
+            shell: pwsh
+            python-version: '3.14'
     runs-on: ${{ matrix.os }}
     defaults:
       run:

@@ -170,7 +170,7 @@ For a new release: <br>
      - Edit Release Notes for typos and formatting consistency
 7. Publish Release
    - This will trigger the [publishing GitHub Actions](https://github.com/GSTT-CSC/hazen/tree/main/.github/workflows) 
-   which push the released version to DockerHub and [PyPI](https://pypi.org/project/hazen/).
+   which push the released version to [PyPI](https://pypi.org/project/hazen/).
 8. Send a Release email to the hazen users!
    - Below is an example email from a previous release. 
    - The "What's Changed" section is copy-pasted from the 

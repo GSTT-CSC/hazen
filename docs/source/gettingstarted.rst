@@ -12,7 +12,6 @@ Prerequisites
 * Python 3.11, 3.12 or 3.13 (uv can download Python 3.13 for you, see below)
 * Git
 * uv
-* Docker (optional)
 
 Install
 -------
@@ -105,31 +104,6 @@ For developers contributing to *hazen*:
    # Run tests to ensure everything is working
    uv run pytest tests/
 
-Docker (alternative)
-^^^^^^^^^^^^^^^^^^^^
-Refer to the `Docker installation instructions <https://docs.docker.com/engine/install>`_ to install Docker on your host computer.
-
-For ease of use, copy the ``hazen-app`` script to a location accessible on the path:
-
-.. code-block:: bash
-
-   cd hazen
-   cp ./hazen-app /usr/local/bin
-
-   # run hazen with CLI arguments
-   hazen-app snr tests/data/snr/Siemens/
-
-   latest: Pulling from gsttmriphysics/hazen
-   Digest: sha256:18603e40b45f3af4bf45f07559a08a7833af92a6efe21cb7306f758e8eeab24a
-   Status: Image is up to date for gsttmriphysics/hazen:latest
-   docker.io/gsttmriphysics/hazen:latest
-   {   'snr_smoothing_measured_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 191.16,
-       'snr_smoothing_measured_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_3_1': 195.58,
-       'snr_smoothing_normalised_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 1866.09,
-       'snr_smoothing_normalised_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_3_1': 1909.2,
-       'snr_subtraction_measured_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 220.73,
-       'snr_subtraction_normalised_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 2154.69}
-
 Legacy install with pip (not recommended)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Alternatively, hazen can be installed using ``pip`` in a virtual environment, though ``uv`` is strongly preferred for better dependency resolution and reproducibility.
@@ -168,7 +142,6 @@ The CLI version of hazen is designed to be pointed at single folders containing 
 * If you used ``uv tool install`` or pip: use ``hazen``
 * If you are using ``uvx`` (no installation): use ``uvx hazen``
 * If you are using the development install (cloned repo): use ``uv run hazen``
-* If you are using Docker: use ``hazen-app``
 
 Examples:
 
@@ -179,9 +152,6 @@ Examples:
 
    # Development version (from cloned repo)
    uv run hazen snr tests/data/snr/Philips
-
-   # Docker version
-   hazen-app snr tests/data/snr/Siemens/
 
 To see the full list of available tools:
 

@@ -36,7 +36,6 @@ import os
 import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
-import skimage.morphology
 from hazenlib.HazenTask import HazenTask
 from hazenlib.logger import logger
 from hazenlib.types import Measurement
@@ -175,10 +174,7 @@ class SNRMap(HazenTask):
                 original_image.shape,
             )
 
-        normalised_kernel = (
-            skimage.morphology.square(kernel)
-            / skimage.morphology.square(kernel).sum()
-        )
+        normalised_kernel = np.ones((kernel, kernel)) / kernel**2
         # kernel = kernel / kernel.sum()  # normalise kernel
         smooth_image = ndimage.filters.convolve(
             original_image, normalised_kernel
