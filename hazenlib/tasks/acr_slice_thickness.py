@@ -330,6 +330,7 @@ class ACRSliceThickness(HazenTask):
                 e,
             )
             traceback.print_exc(file=sys.stdout)
+            self.save_failure_image(slice_thickness_dcm, e)
 
         # only return reports if requested
         if self.report:
@@ -667,7 +668,7 @@ class ACRSliceThickness(HazenTask):
             if not 0 <= j < len(p):
                 msg = (
                     f"The {ramp.name} ramp extends beyond the measurable part"
-                    " of the insert"
+                    " of the insert; slice 1 may be off position"
                 )
                 raise ValueError(msg)
             # linear interpolation between samples i (>= level) and j

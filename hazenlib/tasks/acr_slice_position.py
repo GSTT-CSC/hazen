@@ -163,6 +163,7 @@ class ACRSlicePosition(HazenTask):
                     e,
                 )
                 traceback.print_exc(file=sys.stdout)
+                self.save_failure_image(dcm, e, slice_num)
                 continue
 
         # only return reports if requested

@@ -567,8 +567,8 @@ Outputs
   (``--no-show`` to stop this; the individual report images are never opened).
   It has one row per coil and plane and one tile per report image, showing
   only the phantom with its ROIs and lines, captioned with the result, e.g.
-  ``HEAD_TRA: Slice Thickness = 4.98mm``. A skipped or failed test is a grey
-  tile. Each tile is also saved next to its report image as ``*_overlay.png``.
+  ``HEAD_TRA: Slice Thickness = 4.98mm``. A failed test shows the
+  slice it failed on, and a skipped test is a grey tile. Each tile is also saved next to its report image as ``*_overlay.png``.
 
 Remote ACR Protocol (acr_remote)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

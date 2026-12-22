@@ -158,6 +158,79 @@ class TestTaskOverlays(unittest.TestCase):
                     # tall figure
                     self.assertAlmostEqual(width / height, 1, delta=0.15)
 
+    def test_failed_measurements_still_have_an_image(self) -> None:
+        files = get_dicom_files(str(SIEMENS_T1))
+        # Method that measures one slice, and the slices it is called for
+        for task_name, method, slices, kwargs in (
+            ("acr_slice_thickness", "get_slice_thickness", {None}, {}),
+            ("acr_slice_position", "get_slice_position", {1, 11}, {}),
+            ("acr_geometric_accuracy", "get_geometric_accuracy", {1, 5}, {}),
+            ("acr_uniformity", "get_integral_uniformity", {None}, {}),
+            ("acr_ghosting", "get_signal_ghosting", {None}, {}),
+            ("acr_snr", "snr_by_smoothing", {None}, {}),
+            ("acr_snr", "snr_by_subtraction", {None}, {"subtract": files}),
+        ):
+            for report in (True, False):
+                with (
+                    self.subTest(method=method, report=report),
+                    tempfile.TemporaryDirectory() as tmp,
+                ):
+                    task = init_task(
+                        task_name,
+                        files,
+                        report=report,
+                        report_dir=tmp,
+                        **kwargs,
+                    )
+                    with patch.object(
+                        task, method, side_effect=ValueError("no wedge")
+                    ):
+                        result = task.run()
+                    self.assertEqual(result.measurements, ())
+                    # One file per slice, even with reports off
+                    self.assertEqual(
+                        len(list(Path(tmp).rglob("*_failed.png"))),
+                        len(slices) * report,
+                    )
+                    for image in result.report_images:
+                        # The reason is written in red above the slice
+                        rgb = np.asarray(
+                            PILImage.open(image).convert("RGB")
+                        ).astype(int)
+                        self.assertTrue(
+                            (rgb[..., 0] - rgb[..., 1] > 100).any()
+                        )
+                    self.assertEqual(
+                        set(result.overlays), slices if report else set()
+                    )
+                    images = [*result.report_images, *result.overlays.values()]
+                    self.assertEqual(len(images), 2 * len(slices) * report)
+                    for image in images:
+                        # The slice itself, not a blank panel
+                        pixels = np.asarray(PILImage.open(image).convert("L"))
+                        self.assertGreater(pixels.std(), 20)
+
+    def test_failure_image_error_is_not_raised(self) -> None:
+        """It is saved while handling another error, which must survive."""
+        with tempfile.TemporaryDirectory() as tmp:
+            task = init_task(
+                "acr_uniformity",
+                get_dicom_files(str(SIEMENS_T1)),
+                report=True,
+                report_dir=tmp,
+            )
+            with (
+                patch.object(
+                    task.ACR_obj, "standard_view", side_effect=ValueError
+                ),
+                self.assertLogs("hazenlib", "ERROR") as logs,
+            ):
+                result = task.run()
+        self.assertTrue(
+            any("Could not save an image" in m for m in logs.output)
+        )
+        self.assertEqual((result.measurements, result.report_images), ((), ()))
+
 
 def distance(slice_number: int, name: str, value: float) -> Measurement:
     return Measurement(

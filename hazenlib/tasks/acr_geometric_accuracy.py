@@ -388,6 +388,7 @@ class ACRGeometricAccuracy(HazenTask):
                     e,
                 )
                 traceback.print_exc(file=sys.stdout)
+                self.save_failure_image(dcm, e, slice_index + 1)
                 continue
 
             for length, name in zip(lengths, names):

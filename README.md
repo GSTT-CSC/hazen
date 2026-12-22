@@ -232,8 +232,14 @@ Check the unreleased changes below to decide whether you need them.
 - **`acr_gstt` and `acr_remote`: one montage for a visual check.** Each run writes `hazen_report/montage.png` and opens
   it when it finishes (`--no-show` to stop this); the individual report images are not opened. The montage has one row
   per coil and plane and one tile per report image, showing only the phantom with its ROIs and lines, captioned with
-  the result (e.g. `HEAD_TRA: Slice Thickness = 4.98mm`). Skipped or failed tests are grey tiles. The ACR tasks also
+  the result (e.g. `HEAD_TRA: Slice Thickness = 4.98mm`). Skipped tests are grey tiles. The ACR tasks also
   save each tile next to its report image as `*_overlay.png`.
+- **ACR tasks: slices off position, and images of failed tests.** An upside-down, rotated or mirrored series whose
+  slices were acquired several mm off position is now put in the standard view using the small ring insert, so slice
+  position reports how far off it is instead of failing. A warning says when this happens. Subtraction SNR changes if
+  only one of its two series was affected, as they used to be subtracted in different orientations. When an ACR
+  measurement fails, the slice it failed on is now saved as `*_failed.png` with the reason, and is shown in the
+  `acr_gstt` and `acr_remote` montage and workbook.
 
 ###### Installing the development version
 

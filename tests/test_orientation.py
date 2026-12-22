@@ -3,6 +3,7 @@
 import unittest
 
 import numpy as np
+import scipy.ndimage as ndi
 
 from hazenlib.ACRObject import ACRObject
 from hazenlib.logger import logger
@@ -12,7 +13,7 @@ from hazenlib.orientation import (
     reorient,
     reorient_spacing,
 )
-from hazenlib.utils import dcmread, get_dicom_files
+from hazenlib.utils import dcmread, detect_circle, get_dicom_files
 from tests import TEST_DATA_DIR
 
 
@@ -73,6 +74,83 @@ class TestStrongShading(unittest.TestCase):
             exported, reorient_spacing(spacing, 1)
         )
         assert found == expected(1, True)
+
+
+class TestSlicesOffPosition(unittest.TestCase):
+    """Slice 1 acquired several mm off position: the resolution insert is
+    partly included, so it is grey, and the ring insert is used instead."""
+
+    PATH = "Philips_Ingenia_1.5T_Coronal_Off_Position"
+
+    def test_every_orientation(self):
+        for series in ("Body_Cor_1", "Body_Cor_4"):
+            img, spacing = slice_1(f"{self.PATH}/{series}")
+            upright = reorient(img, 2, False)  # exported upside down
+            for k in range(4):
+                for flip in (False, True):
+                    # 0 and 8 degrees: square to the image, and tilted
+                    for tilt in (0, 8):
+                        with self.subTest(series, k=k, flip=flip, tilt=tilt):
+                            exported = reorient(
+                                ndi.rotate(
+                                    upright, tilt, reshape=False, order=1
+                                ),
+                                k,
+                                flip,
+                            )
+                            found = determine_phantom_orientation(
+                                exported, spacing
+                            )
+                            assert found == expected(k, flip)
+
+    @staticmethod
+    def upside_down(bar=95, circles=((45, 45),)):
+        """Disc with a bar of this half-length and rings at (x, y) mm."""
+        img = TestSlice1Cues.disc(bar=False, insert=False)
+        y, x = np.indices(img.shape) - 127.5
+        img[(np.abs(y) < 4) & (np.abs(x) < min(bar, 70))] = 50.0
+        for x0, y0 in circles:
+            r = np.hypot(x - x0, y - y0)
+            img[(r > 10) & (r < 15)] = 50.0
+        return img
+
+    def test_ring_found(self):
+        img = self.upside_down()
+        cases = {
+            "centred": (img, (1.0, 1.0)),
+            "off centre": (np.roll(img, (20, -20), (0, 1)), (1.0, 1.0)),
+            "small pixels": (ndi.zoom(img, 2, order=1), (0.5, 0.5)),
+            "other circle too": (
+                self.upside_down(circles=((45, 45), (0, -45))),
+                (1.0, 1.0),
+            ),
+        }
+        for name, (image, spacing) in cases.items():
+            with (
+                self.subTest(name),
+                self.assertLogs(logger, "WARNING") as logs,
+            ):
+                found = determine_phantom_orientation(image, spacing)
+                assert found == (2, False)
+                assert any("ring insert" in m for m in logs.output)
+
+    def test_ring_not_trusted(self):
+        """No correction if the circle is not where the phantom has its ring,
+        or there is no long bar to show that this is the ACR phantom."""
+        cases = {
+            "misplaced": self.upside_down(circles=((33, 45),)),
+            "short bar": self.upside_down(bar=14),
+        }
+        for name, image in cases.items():
+            with self.subTest(name):
+                assert detect_circle(image, 1.0) is not None
+                found = determine_phantom_orientation(image, (1.0, 1.0))
+                assert found == (0, False)
+
+    def test_ring_not_needed(self):
+        """No off-position warning when the resolution insert is clear."""
+        with self.assertNoLogs(logger, "WARNING"):
+            determine_phantom_orientation(*slice_1("Siemens"))
 
 
 class TestSlice1Cues(unittest.TestCase):

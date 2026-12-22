@@ -14,6 +14,7 @@ import skimage.measure
 import skimage.morphology
 
 from hazenlib.logger import logger
+from hazenlib.utils import detect_circle
 
 # Phantom tilts smaller than this are ignored when determining the orientation
 MIN_ORIENTATION_TILT_DEG = 2.0
@@ -21,6 +22,10 @@ MIN_ORIENTATION_TILT_DEG = 2.0
 # trust - e.g. slice 1 missing, a noise image - and no correction is applied.
 MIN_BAR_SCORE = 0.3
 MIN_INSERT_SCORE = 0.15
+# Centre of the small ring insert in the standard view, (x, y) in mm from the
+# phantom centre with y downwards, and how far from it a circle may be
+RING_POSITION = (-45.0, -45.0)
+RING_TOLERANCE = 8.0
 
 
 def segment_phantom(img, sigma=1.0, log_scale=False):
@@ -190,6 +195,34 @@ def _scores_by_orientation(smooth, mask, spacing):
             )
 
 
+def _orientation_from_ring(smooth, mask, spacing, candidates):
+    """The candidate orientation that puts the ring insert upper-left.
+
+    The ring spans slices 1 to 4, so unlike the resolution insert it is still
+    clear when slice 1 was acquired several mm off position.
+
+    Returns:
+        tuple: (k, flip), or None if no circle is where the ring should be.
+    """
+    circles = detect_circle(smooth, spacing[0])
+    if circles is None:
+        return None
+    for col, row, _ in circles[0]:
+        marker = np.zeros(mask.shape, dtype=bool)
+        marker[int(row), int(col)] = True
+        for k, flip in candidates:
+            row_sp, col_sp = reorient_spacing(spacing, k)
+            cy, cx = ndi.center_of_mass(reorient(mask, k, flip))
+            y, x = np.argwhere(reorient(marker, k, flip))[0]
+            offset = np.hypot(
+                (x - cx) * col_sp - RING_POSITION[0],
+                (y - cy) * row_sp - RING_POSITION[1],
+            )
+            if offset < RING_TOLERANCE:
+                return k, flip
+    return None
+
+
 def determine_phantom_orientation(img, spacing):
     """Find the 90-degree rotation (and mirroring) that puts slice 1 of the ACR
     phantom into its standard view.
@@ -221,7 +254,8 @@ def determine_phantom_orientation(img, spacing):
         )
         spacing = (iso, iso)
     best, best_key, best_feats = (0, False), None, None
-    for (k, flip), feats in _scores_by_orientation(smooth, mask, spacing):
+    scores = list(_scores_by_orientation(smooth, mask, spacing))
+    for (k, flip), feats in scores:
         # Decide hierarchically: bar direction (strongest cue) first, then
         # which side the resolution insert is on, then mirroring. Prefer
         # no mirroring when the ring cue is ambiguous.
@@ -229,6 +263,22 @@ def determine_phantom_orientation(img, spacing):
         if best_key is None or key > best_key:
             best, best_key, best_feats = (k, flip), key, feats
     bar, below, _ = best_feats
+    if bar >= MIN_BAR_SCORE and below < MIN_INSERT_SCORE:
+        # With the bar horizontal, the ring's quadrant settles the rest
+        found = _orientation_from_ring(
+            smooth,
+            mask,
+            spacing,
+            [candidate for candidate, feats in scores if feats[0] > 0],
+        )
+        if found is not None:
+            logger.warning(
+                "The resolution insert is faint or missing on slice 1, so the"
+                " phantom orientation was taken from the ring insert. The"
+                " slices may be off position: check the slice position"
+                " result."
+            )
+            return found
     if bar < MIN_BAR_SCORE or below < MIN_INSERT_SCORE:
         logger.warning(
             "Phantom orientation could not be determined reliably from slice 1"

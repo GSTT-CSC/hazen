@@ -160,6 +160,7 @@ class ACRGhosting(HazenTask):
                 e,
             )
             traceback.print_exc(file=sys.stdout)
+            self.save_failure_image(dcm, e)
 
         # only return reports if requested
         if self.report:
