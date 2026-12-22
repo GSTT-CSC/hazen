@@ -31,7 +31,6 @@ from typing import Union, TypeVar
 
 # Module imports
 import cv2 as cv
-import imutils
 import matplotlib
 import numpy as np
 import pydicom
@@ -1358,8 +1357,7 @@ class ShapeDetector:
         ).astype(np.uint8)
 
         # have to convert type for find contours
-        contours = cv.findContours(self.thresh, cv.RETR_TREE, 1)
-        self.contours = imutils.grab_contours(contours)
+        self.contours, _ = cv.findContours(self.thresh, cv.RETR_TREE, 1)
         # rep = cv.drawContours(self.arr.copy(), [self.contours[0]], -1, color=(0, 255, 0), thickness=5)
         # plt.imshow(rep)
         # plt.title("rep")

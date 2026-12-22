@@ -16,11 +16,7 @@ If you would like to contribute to the development of *hazen* and get involved w
 * Create pull request and get the design approved
 * Code according to approved design and acceptance criteria
 * Keep an eye on the feedback from GitHub Actions, Pull Requests and Issues.
-* Check a running instance of your app using uv or by locally running the latest Docker:
-
-  .. code-block:: docker
-
-     image:docker run --rm -p5000:5000 -it
+* Check your changes work by running them from your clone with ``uv run hazen ...``
 
 * Once you’re satisfied with the new feature, the pull request can be formally reviewed for merging
 

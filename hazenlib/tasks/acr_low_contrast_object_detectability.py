@@ -686,9 +686,9 @@ class ACRLowContrastObjectDetectability(HazenTask):
         """Analyze radial profile with optional intermediate returns."""
         # Apply binary dilation (mask padding)
         footprint_n = mask_padding * 2 + 1
-        object_mask = skimage.morphology.binary_dilation(
+        object_mask = sp.ndimage.binary_dilation(
             object_mask,
-            footprint=np.array(
+            structure=np.array(
                 [[0] * footprint_n, [1] * footprint_n, [0] * footprint_n],
             ).T,
         )

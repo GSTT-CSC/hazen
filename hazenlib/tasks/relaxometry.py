@@ -133,7 +133,6 @@ import numpy as np
 import pydicom
 import scipy.ndimage
 import scipy.optimize
-import skimage.morphology
 from hazenlib.data.relaxometry_params import (
     MAX_RICIAN_NOISE,
     SEED_RICIAN_NOISE,
@@ -681,7 +680,7 @@ class ROITimeSeries:
         )
         self.POI_mask[poi_coords_row_col[0], poi_coords_row_col[1]] = 1
 
-        kernel = skimage.morphology.square(5)
+        kernel = np.ones((5, 5), dtype=np.uint8)
         """kernel
             Structuring element which defines ROI size and shape, centred on
             POI. Each element should be 1 or 0, otherwise calculation of mean
