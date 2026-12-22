@@ -86,11 +86,9 @@ The optional `--report` flag allows the user to generate diagrams that visualise
 
 ## Installation and usage
 
-There are two main options for running hazen.
-1. Install using Python and run directly via command line interface (CLI)
-2. Run using the latest Docker container build
+hazen is installed with Python and run from the command line (CLI).
 
-### 1) Python install and run (CLI)
+### Python install and run (CLI)
 
 hazen 2.0 needs Python 3.11, 3.12 or 3.13. We recommend using [uv](https://docs.astral.sh/uv/) for installation, and
 adding `--python 3.13` to every install command as shown below. uv then downloads Python 3.13 for hazen if you don't
@@ -234,6 +232,14 @@ Check the unreleased changes below to decide whether you need them.
   per coil and plane and one tile per report image, showing only the phantom with its ROIs and lines, captioned with
   the result (e.g. `HEAD_TRA: Slice Thickness = 4.98mm`). Skipped or failed tests are grey tiles. The ACR tasks also
   save each tile next to its report image as `*_overlay.png`.
+- **Python 3.14 support and simpler install.** hazen now supports Python 3.11 to 3.14 (2.0.0 stops at 3.13). Don't use
+  Python 3.15 yet: some packages hazen needs, such as numpy, have no ready-built version for it. hazen no longer
+  depends on `imutils` or `opencv-python`: it uses only `opencv-python-headless`, so installing needs no build step and
+  no longer installs two copies of OpenCV over each other. It also stops using scikit-image functions that scikit-image
+  0.27 and 0.28 remove, which would otherwise break `snr_map`, `relaxometry` and
+  `acr_low_contrast_object_detectability` on new installs. Results are unchanged.
+- **Docker image discontinued.** hazen is no longer published to Docker Hub, and the `hazen-app` script has been
+  removed. Install hazen with uv instead (see above).
 
 ###### Installing the development version
 
@@ -294,8 +300,7 @@ uvx --pre --python 3.13 --from hazen-wales hazen --version
 
 #### Running hazen via CLI
 The CLI version of hazen is designed to be pointed at single folders containing DICOM file(s). Example datasets are 
-provided in the `tests/data/` directory. If you are using the Docker version of hazen (installation described below), 
-replace `hazen` with `hazen-app` in the following commands.
+provided in the `tests/data/` directory.
 
 ```bash
 # To see the full list of available Tasks and optional arguments, enter:
@@ -310,47 +315,6 @@ hazen snr tests/data/snr/Philips --report
 
 # a directory path can be provided to save the report images to:
 hazen snr tests/data/snr/Philips --report ./report_images
-```
-
-### 2) Docker
-
-The Docker version of hazen has been made available as it is easy to get up-and-running and is linked to the most recent 
-stable release. Refer to the [Docker installation instructions](https://docs.docker.com/engine/install) to install 
-Docker on your host computer.
-
-The containerised version of hazen can be obtained from DockerHub (see commands below). For ease of use, it is 
-recommended to copy the `hazen-app` script to a location accessible on the PATH such as `/usr/local/bin`. This will 
-allow you to run hazen from any directory on your computer. Then, to use Docker hazen, simply run the `hazen-app` script 
-appended with the function you want to use (e.g.: `snr`). 
-
-In Terminal:
-
-```shell
-# Ensure Docker installed and running, then pull the latest hazen Docker container
-docker pull gsttmriphysics/hazen:latest
-
-# Command line output will look something like:
-latest: Pulling from gsttmriphysics/hazen
-Digest: sha256:18603e40b45f3af4bf45f07559a08a7833af92a6efe21cb7306f758e8eeab24a
-Status: Image is up to date for gsttmriphysics/hazen:latest
-docker.io/gsttmriphysics/hazen:latest
-
-# Copy the 'hazen-app' executable file into your local bin folder
-cd hazen
-cp hazen-app /usr/local/bin
-
-# Run hazen via Docker with the normal CLI inputs
-hazen-app snr tests/data/snr/Siemens/
-
-# Example command line output for the SNR Task:
-{
-  'snr_smoothing_measured_SNR_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 173.97,
-  'snr_smoothing_measured_SNR_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_3_1': 177.91,
-  'snr_smoothing_normalised_SNR_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 1698.21,
-  'snr_smoothing_normalised_SNR_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_3_1': 1736.66,
-  'snr_subtraction_measured_SNR_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 220.73,
-  'snr_subtraction_normalised_SNR_seFoV250_2meas_slice5mm_tra_repeat_PSN_noDC_2_1': 2154.69
-}
 ```
 
 ### Web Interface
