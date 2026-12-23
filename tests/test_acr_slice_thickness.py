@@ -344,3 +344,17 @@ class TestACRSliceThicknessSynthetic(unittest.TestCase):
     def test_thick_slice(self) -> None:
         """A 10 mm slice, whose ramps fill most of the insert."""
         self.check(10.0, -0.08, (0.98, 0.98), tilt_deg=-6.0)
+
+
+class TestSliceOffPosition(unittest.TestCase):
+    """Slice 1 is so far off position that a ramp runs off the insert."""
+
+    def test_reason_is_logged(self) -> None:
+        files = get_dicom_files(
+            TEST_DATA_DIR
+            / "acr/Philips_Ingenia_1.5T_Coronal_Off_Position/Body_Cor_4"
+        )
+        with self.assertLogs(hazen_logger, "ERROR") as logs:
+            result = ACRSliceThickness(input_data=files).run()
+        self.assertEqual(result.measurements, ())
+        self.assertTrue(any("off position" in m for m in logs.output))

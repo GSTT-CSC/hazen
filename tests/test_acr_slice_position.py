@@ -133,6 +133,28 @@ class TestACRSlicePositionSiemensTilted(TestACRSlicePositionSiemens):
     MAX_TILT = 12
 
 
+class TestACRSlicePositionOffPosition(unittest.TestCase):
+    """Upside-down coronal series acquired several mm off position: the
+    misplacement is reported, not a failure to find the wedges.
+
+    The values agree with the DICOM headers: the series are 10.22 mm apart
+    (ImagePositionPatient), and a bar difference is twice the offset.
+    """
+
+    def test_run(self):
+        path = TEST_DATA_DIR / "acr/Philips_Ingenia_1.5T_Coronal_Off_Position"
+        for series, expected in (
+            ("Body_Cor_1", (-8.23, -6.11)),
+            ("Body_Cor_4", (12.02, 14.38)),
+        ):
+            with self.subTest(series):
+                files = get_dicom_files(path / series)
+                result = ACRSlicePosition(input_data=files).run()
+                np.testing.assert_allclose(
+                    [m.value for m in result.measurements], expected, atol=0.05
+                )
+
+
 class TestACRSlicePositionOrientation(unittest.TestCase):
     """A series exported rotated by a multiple of 90 degrees, or mirrored,
     must give the same result, including the sign of the bar length

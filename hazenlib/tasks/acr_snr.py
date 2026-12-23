@@ -172,6 +172,7 @@ class ACRSNR(HazenTask):
                     e,
                 )
                 traceback.print_exc(file=sys.stdout)
+                self.save_failure_image(snr_dcm, e)
         # SUBTRACTION METHOD
         else:
             acr_obj2 = ACRObject(
@@ -221,6 +222,7 @@ class ACRSNR(HazenTask):
                     e,
                 )
                 traceback.print_exc(file=sys.stdout)
+                self.save_failure_image(snr_dcm, e)
 
         # only return reports if requested
         if self.report:

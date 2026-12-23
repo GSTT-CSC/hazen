@@ -10,12 +10,14 @@ if TYPE_CHECKING:
 
     import pydicom
     from matplotlib.axes import Axes
-    from matplotlib.figure import Figure
+
+    from hazenlib.ACRObject import ACRObject
 
 # Python imports
 from pathlib import Path
 
 # Module imports
+from matplotlib.figure import Figure
 from pydicom import dcmread
 
 # Local imports
@@ -26,6 +28,8 @@ from hazenlib.utils import REGEX_SCRUBNAME, scrub
 
 class HazenTask:
     """Base class for performing tasks on image sets."""
+
+    ACR_obj: ACRObject  # set by the ACR tasks only
 
     def __init__(
         self,
@@ -71,7 +75,7 @@ class HazenTask:
         )
 
         self.report_path.mkdir(parents=True, exist_ok=True)
-        self.report_files: Sequence[str] = []
+        self.report_files: list[str] = []
         self.overlays: dict[int | None, str] = {}
 
     def init_result_dict(self, desc: str = "") -> Result:
@@ -118,6 +122,45 @@ class HazenTask:
         path = path.with_name(f"{path.stem}_overlay.png")
         fig.savefig(path, bbox_inches=bbox, dpi=100)
         self.overlays[slice_number] = str(path)
+
+    def save_failure_image(
+        self,
+        dcm: pydicom.Dataset,
+        error: Exception,
+        slice_number: int | None = None,
+    ) -> None:
+        """Save the slice a measurement failed on as its report image.
+
+        The slice is shown as it was analysed, so that the user can see why
+        the measurement failed. Does nothing if reports are off, and never
+        raises, as it is called while handling the measurement's own error.
+
+        Args:
+            dcm: The image that could not be measured.
+            error: The reason, shown in the title.
+            slice_number: Slice shown, for tasks with several figures.
+
+        """
+        if not self.report:
+            return
+        try:
+            img = self.ACR_obj.standard_view(dcm)
+            row_sp, col_sp = self.ACR_obj.spacing
+            fig = Figure(figsize=(8, 8.5), layout="constrained")
+            ax = fig.add_subplot()
+            ax.imshow(img, cmap="gray", aspect=row_sp / col_sp)
+            ax.set_title(f"FAILED: {error}", color="red", wrap=True)
+            ax.axis("off")
+            path = str(
+                (
+                    self.report_path / f"{self.img_desc(dcm)}_failed.png"
+                ).resolve(),
+            )
+            fig.savefig(path, dpi=80)
+            self.save_overlay(fig, ax, path, slice_number)
+            self.report_files.append(path)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not save an image of the failed slice")
 
     def img_desc(
         self,
