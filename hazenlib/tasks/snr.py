@@ -98,6 +98,9 @@ class SNR(HazenTask):
         results = self.init_result_dict()
         results.files = [self.img_desc(img) for img in self.dcm_list]
 
+        for dcm in self.dcm_list:
+            hazenlib.utils.warn_if_interpolated(dcm)
+
         # SUBTRACTION METHOD with a pair of input files
         if len(self.dcm_list) == 2:
             snr, normalised_snr = self.snr_by_subtraction(
@@ -455,8 +458,10 @@ class SNR(HazenTask):
         col, row = self.get_object_centre(dcm)
         noise_img = self.get_noise_image(dcm)
 
+        # The offset cancels out of the noise, so only the signal needs it
+        offset = hazenlib.utils.get_rescale_offset(dcm)
         signal = [
-            np.mean(roi)
+            np.mean(roi) + offset
             for roi in self.get_roi_samples(
                 ax=None, dcm=dcm, centre_col=col, centre_row=row
             )
@@ -538,8 +543,10 @@ class SNR(HazenTask):
             dcm1.pixel_array.astype("int"), dcm2.pixel_array.astype("int")
         )
 
+        # The offset cancels out of the noise, so only the signal needs it
+        offset = hazenlib.utils.get_rescale_offset(dcm1)
         signal = [
-            np.mean(roi)
+            np.mean(roi) + offset
             for roi in self.get_roi_samples(
                 ax=None, dcm=dcm1, centre_col=col, centre_row=row
             )

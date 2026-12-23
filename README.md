@@ -188,6 +188,16 @@ Check the unreleased changes below to decide whether you need them.
   the subtraction method, and the smoothing method now works in floating point instead of integers. On a Siemens
   Aera 1.5T session single-image SNR rose by 1.4% (transverse), 7.9% (sagittal) and 2.6% (coronal), mostly because
   the outer ROIs moved. Reset SNR trend baselines when upgrading from 2.0.0.
+- **`snr` and `snr_map`: a stored offset no longer counts as signal.** Some images are saved with a constant added to
+  every pixel, recorded in the DICOM header (`RescaleIntercept`). This made SNR read too high; it is now removed. On
+  the bundled Philips pair, normalised SNR falls from 5540 to 1444 (subtraction). Images without an offset give the
+  same SNR as before. If yours have one, start a new trend baseline.
+- **`snr` and `acr_snr`: warning for interpolated images.** Normalised SNR uses the saved pixel and matrix size, so it
+  is wrong if the scanner interpolated the image (e.g. acquired at 256 x 256 and saved at 512 x 512, about 4 times too
+  high). hazen now logs a warning when the two sizes differ. The value itself is unchanged.
+- **`slice_width`: more accurate fit.** The fit to the wedge profile could widen its ramps but never narrow them, so it
+  could stop early. Some slice widths change: one of the two bundled images goes from 4.97 to 5.22 mm, the other stays
+  at 5.43 mm. Expect a possible step in slice width trends.
 - **ACR: missing slices.** If images are missing from a series, the remaining slices keep their positions
   (so e.g. uniformity still uses slice 7) and a warning names the missing slices. A task that needs a
   missing slice stops with an error naming it (low contrast object detectability used to crash).

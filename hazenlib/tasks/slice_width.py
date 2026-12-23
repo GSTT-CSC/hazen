@@ -876,7 +876,7 @@ class SliceWidth(HazenTask):
 
                 if new_error < current_error:
                     cont = 1
-                    if i > 6:
+                    if i >= 6:  # changes 6-13 are to the trapezoid
                         trapezoid_fit_coefficients = (
                             trapezoid_fit_coefficients_temp
                         )

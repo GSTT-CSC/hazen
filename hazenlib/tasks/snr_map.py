@@ -39,6 +39,7 @@ import numpy as np
 from hazenlib.HazenTask import HazenTask
 from hazenlib.logger import logger
 from hazenlib.types import Measurement
+from hazenlib.utils import get_rescale_offset
 from scipy import ndimage
 from skimage import filters
 
@@ -163,7 +164,9 @@ class SNRMap(HazenTask):
         Returns:
             tuple of np.ndarray: original, smoothed and noise images (pixel array)
         """
-        original_image = dcm.pixel_array.astype(float)
+        original_image = dcm.pixel_array.astype(float) + get_rescale_offset(
+            dcm
+        )
 
         #  Warn if not 256 x 256 image
         #  TODO scale distances for other image sizes
