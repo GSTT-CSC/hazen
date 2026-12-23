@@ -134,6 +134,7 @@ class ACRSNR(HazenTask):
         snr_dcm = self.ACR_obj.slice_stack[self.SLICE_INDEX]
         # Initialise results dictionary
         results = self.init_result_dict(desc=self.ACR_obj.acquisition_type())
+        hazenlib.utils.warn_if_interpolated(snr_dcm)
 
         # SINGLE METHOD (SMOOTHING)
         if self.subtract is None:

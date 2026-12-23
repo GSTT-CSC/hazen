@@ -410,6 +410,90 @@ def get_columns(dcm: pydicom.Dataset) -> float:
     return columns
 
 
+def _get_frame_macro(dcm: pydicom.Dataset, sequence: str) -> pydicom.Dataset:
+    """Get a functional group macro for the first frame of an enhanced DICOM.
+
+    Args:
+        dcm (pydicom.Dataset): DICOM image object
+        sequence (str): keyword of the macro's sequence
+
+    Returns:
+        pydicom.Dataset: the macro, from the per-frame or the shared
+            functional groups, or an empty dataset if it is in neither
+    """
+    for groups in (
+        "PerFrameFunctionalGroupsSequence",
+        "SharedFunctionalGroupsSequence",
+    ):
+        for group in (dcm.get(groups) or [])[:1]:
+            if group.get(sequence):
+                return group[sequence][0]
+    return pydicom.Dataset()
+
+
+def get_rescale_offset(dcm: pydicom.Dataset) -> float:
+    """Get the value to add to stored pixels so that no signal reads zero.
+
+    This is RescaleIntercept / RescaleSlope, i.e. the rescale intercept in
+    units of the stored pixel values.
+
+    Args:
+        dcm (pydicom.Dataset): DICOM image object
+
+    Returns:
+        float: offset in stored pixel units, 0 if there is no intercept
+    """
+    if "RescaleIntercept" not in dcm:
+        dcm = _get_frame_macro(dcm, "PixelValueTransformationSequence")
+    intercept = float(dcm.get("RescaleIntercept") or 0)
+    slope = float(dcm.get("RescaleSlope") or 1)
+    return intercept / slope
+
+
+def get_acquired_matrix(dcm: pydicom.Dataset) -> tuple[int, int] | None:
+    """Get the acquired matrix size, which interpolation does not change.
+
+    Args:
+        dcm (pydicom.Dataset): DICOM image object
+
+    Returns:
+        tuple of int: acquired (rows, columns), or None if not in the header
+    """
+    # Frequency rows, frequency columns, phase rows, phase columns: the
+    # direction that does not apply to each axis is 0
+    matrix = dcm.get("AcquisitionMatrix")
+    if matrix and len(matrix) == 4:
+        rows, columns = matrix[0] or matrix[2], matrix[1] or matrix[3]
+    else:
+        geometry = _get_frame_macro(dcm, "MRFOVGeometrySequence")
+        rows = geometry.get("MRAcquisitionPhaseEncodingStepsInPlane")
+        columns = geometry.get("MRAcquisitionFrequencyEncodingSteps")
+        if geometry.get("InPlanePhaseEncodingDirection") == "ROW":
+            rows, columns = columns, rows
+    return (int(rows), int(columns)) if rows and columns else None
+
+
+def warn_if_interpolated(dcm: pydicom.Dataset) -> None:
+    """Warn if the normalised SNR is unreliable because of interpolation.
+
+    The normalisation uses the saved pixel and matrix size, so it is wrong if
+    these are not the acquired ones.
+
+    Args:
+        dcm (pydicom.Dataset): DICOM image object
+    """
+    acquired = get_acquired_matrix(dcm)
+    saved = (get_rows(dcm), get_columns(dcm))
+    if acquired is not None and acquired != saved:
+        logger.warning(
+            "The image was saved as %i x %i but acquired as %i x %i (rows x"
+            " columns), so it may be interpolated. The normalised SNR uses"
+            " the saved size and is unreliable for this image.",
+            *saved,
+            *acquired,
+        )
+
+
 def get_pe_direction(dcm: pydicom.Dataset):
     """Get the PhaseEncodingDirection field from the DICOM header.
 

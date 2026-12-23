@@ -2,9 +2,13 @@ import unittest
 import pathlib
 
 import os
+
+import numpy as np
+
 from tests import TEST_DATA_DIR, TEST_REPORT_DIR
 from hazenlib.utils import get_dicom_files
 from hazenlib.tasks.snr import SNR
+from hazenlib.tasks.snr_map import SNRMap
 
 
 # Note all SNR tests assume 5mm slice thickness
@@ -70,6 +74,25 @@ class TestSnr(unittest.TestCase):
         assert (SNR_factor) == self.SNR_NORM_FACTOR
 
 
+class TestSnrStoredOffset(unittest.TestCase):
+    """An offset recorded in the header must not change the SNR (#549)."""
+
+    def test_offset_does_not_change_snr(self):
+        files = get_dicom_files(
+            os.path.join(TEST_DATA_DIR, "snr", "Siemens"), sort=True
+        )
+        for task_class, inputs in ((SNR, files), (SNRMap, files[:1])):
+            with self.subTest(task=task_class.__name__):
+                task = task_class(input_data=inputs, report=False)
+                expected = [m.value for m in task.run().measurements]
+                for dcm in task.dcm_list:
+                    stored = dcm.pixel_array + 1000
+                    dcm.PixelData = stored.astype("uint16").tobytes()
+                    dcm.RescaleSlope, dcm.RescaleIntercept = 2, -2000
+                values = [m.value for m in task.run().measurements]
+                np.testing.assert_allclose(values, expected, rtol=1e-3)
+
+
 class TestSnrPhilips(TestSnr):
     # PHILIPS_MR_53_1
     # 1.5T
@@ -84,8 +107,10 @@ class TestSnrPhilips(TestSnr):
     SNR_NORM_FACTOR = (
         14.35183536242098  # value taken from Hazen, but checked manually.
     )
-    IMAGE_SMOOTHED_SNR = 5684.08  # this value from MATLAB for Philips_IM-0011-0005.dcm, single image smoothed, normalised
-    IMAGE_SUBTRACT_SNR = 5472.44  # this value from MATLAB for Philips_IM-0011-0005.dcm and Philips_IM-0011-0006.dcm, subtract method, normalised
+    # Values taken from Hazen. The MATLAB values (5684.08 smoothed, 5472.44
+    # subtract) counted the images' stored offset as signal (#549).
+    IMAGE_SMOOTHED_SNR = 1482.31
+    IMAGE_SUBTRACT_SNR = 1443.86
 
     # setting +/- 2% range for SNR results
     UPPER_SMOOTHED_SNR = IMAGE_SMOOTHED_SNR * 1.02

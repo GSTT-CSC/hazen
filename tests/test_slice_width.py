@@ -397,7 +397,7 @@ class TestSliceWidth(unittest.TestCase):
         for idx, value in enumerate(trapezoid_fit_coefficients):
             assert abs(value - matlab_trapezoid_fit_coefficients[idx]) <= 5
 
-        for idx, value in enumerate(matlab_baseline_fit_coefficients):
+        for idx, value in enumerate(baseline_fit_coefficients):
             assert abs(value - matlab_baseline_fit_coefficients[idx]) <= 5
         # residual error is 3735.6
 
@@ -420,8 +420,27 @@ class TestSliceWidth(unittest.TestCase):
         for idx, value in enumerate(trapezoid_fit_coefficients):
             assert abs(value - matlab_trapezoid_fit_coefficients[idx]) <= 5
 
-        for idx, value in enumerate(matlab_baseline_fit_coefficients):
+        for idx, value in enumerate(baseline_fit_coefficients):
             assert abs(value - matlab_baseline_fit_coefficients[idx]) <= 5
+
+    def test_fit_trapezoid_narrows_ramps(self):
+        """Ramps narrower than the first guess (47 samples) are found."""
+        n_total, n_plateau, sample_spacing = 480, 100, 0.25
+        for n_ramp in (10, 20, 30, 40):
+            with self.subTest(n_ramp=n_ramp):
+                n_left = (n_total - n_plateau) // 2 - n_ramp
+                dip, true_fwhm = self.slice_width.trapezoid(
+                    n_ramp, n_plateau, n_left, n_left, -100
+                )
+                profile = 1000 + dip[:: int(1 / sample_spacing)]
+                fit, _ = self.slice_width.fit_trapezoid(
+                    self.slice_width.baseline_correction(
+                        profile, sample_spacing
+                    ),
+                    slice_thickness=5,
+                )
+                assert abs(fit[0] - n_ramp) <= 6
+                assert abs(fit[0] + fit[1] - true_fwhm) <= 2
 
     def test_slice_width(self):
         result = self.slice_width.run()
@@ -726,20 +745,22 @@ class Test512Matrix(TestSliceWidth):
     TRAP_FIT_COEFF_TOP = [47, 55, 398, 421]
     TRAP_FIT_COEFF_BOT = [47, 55, 442, 377]
 
-    MATLAB_TRAP_FIT_COEFF = [81, 125, 331, 350, -1448.2731999293467]
+    # Despite the names (shared with the base class), the values for this image
+    # are Hazen's own, not MATLAB's. The fit was corrected in #549.
+    MATLAB_TRAP_FIT_COEFF = [72, 141, 332, 351, -1383.4732]
     MATLAB_BLINE_FIT_COEFF = [
-        0.16890305013478935,
-        -39.18378191113812,
-        8256.387981752052,
+        0.1654,
+        -38.5598,
+        8265.3880,
     ]
-    MATLAB_TRAP_FIT_COEFF_BOT = [80, 115, 382, 311, -1331.3180036312333]
+    MATLAB_TRAP_FIT_COEFF_BOT = [64, 143, 383, 314, -1254.0180]
     MATLAB_BLINE_FIT_COEFF_BOT = [
-        0.20707462357475487,
-        -44.91849057042588,
-        8014.213383072912,
+        0.2006,
+        -43.6765,
+        8018.3134,
     ]
 
-    SW_MATLAB = 4.972852917690252
+    SW_MATLAB = 5.22
 
     def setUp(self):
         self.slice_width = SliceWidth(

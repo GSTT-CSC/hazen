@@ -1,10 +1,14 @@
 import unittest
 import os
 from unittest import mock
+from unittest.mock import patch
 
 import numpy as np
+import pydicom
 
 import hazenlib.utils as hazen_tools
+from hazenlib.tasks.acr_snr import ACRSNR
+from hazenlib.tasks.snr import SNR
 from hazenlib.utils import dcmread
 from tests import TEST_DATA_DIR
 
@@ -444,6 +448,100 @@ class TestSplitDicom(unittest.TestCase):
             self.assertEqual(frame_dcm.InstanceNumber, i)
             # Each should be 2D (original is 3D)
             self.assertEqual(len(frame_dcm.pixel_array.shape), 2)
+
+
+class TestInterpolationWarning(unittest.TestCase):
+    """Interpolated images make the normalised SNR unreliable (#549)."""
+
+    @staticmethod
+    def classic(acquisition_matrix):
+        dcm = pydicom.Dataset()
+        dcm.AcquisitionMatrix = acquisition_matrix
+        return dcm
+
+    @staticmethod
+    def enhanced(direction, groups="SharedFunctionalGroupsSequence"):
+        """Acquired with 256 frequency and 192 phase encoding steps."""
+        geometry = pydicom.Dataset()
+        geometry.MRAcquisitionFrequencyEncodingSteps = 256
+        geometry.MRAcquisitionPhaseEncodingStepsInPlane = 192
+        geometry.InPlanePhaseEncodingDirection = direction
+        group = pydicom.Dataset()
+        group.MRFOVGeometrySequence = [geometry]
+        dcm = pydicom.Dataset()
+        # Scanners write both sequences, usually with the geometry in Shared
+        dcm.PerFrameFunctionalGroupsSequence = [pydicom.Dataset()]
+        setattr(dcm, groups, [group])
+        return dcm
+
+    def test_warns_only_if_sizes_differ(self):
+        per_frame = "PerFrameFunctionalGroupsSequence"
+        cases = [
+            # header, saved (rows, columns), warns
+            (self.classic([0, 256, 256, 0]), (256, 256), False),
+            (self.classic([0, 256, 256, 0]), (512, 512), True),
+            (self.classic([256, 0, 0, 256]), (512, 512), True),
+            (self.classic([0, 256, 256, 0]), (256, 192), True),
+            (self.classic([0, 256, 192, 0]), (192, 256), False),
+            (self.classic([0, 256, 192, 0]), (256, 192), True),
+            (self.classic([192, 0, 0, 256]), (192, 256), False),
+            (self.enhanced("COLUMN"), (192, 256), False),
+            (self.enhanced("COLUMN"), (256, 192), True),
+            (self.enhanced("ROW"), (256, 192), False),
+            (self.enhanced("ROW", per_frame), (512, 384), True),
+            # acquired size not in the header
+            (pydicom.Dataset(), (512, 512), False),
+            (self.classic([0, 0, 0, 0]), (512, 512), False),
+            (self.classic([0, 256, 0, 0]), (512, 512), False),
+        ]
+        for i, (dcm, (dcm.Rows, dcm.Columns), warns) in enumerate(cases):
+            with self.subTest(case=i):
+                with patch.object(hazen_tools.logger, "warning") as warning:
+                    hazen_tools.warn_if_interpolated(dcm)
+                assert warning.called == warns
+
+    def test_snr_tasks_warn(self):
+        for task_class, folder in (
+            (SNR, TEST_DATA_DIR / "snr" / "Siemens"),
+            (ACRSNR, TEST_DATA_DIR / "acr" / "Siemens"),
+        ):
+            with self.subTest(task=task_class.__name__):
+                task = task_class(
+                    input_data=hazen_tools.get_dicom_files(str(folder)),
+                    report=False,
+                )
+                # SNR checks every image, so mark only its last one
+                dcms = (
+                    task.dcm_list[-1:]
+                    if task_class is SNR
+                    else (task.dcm_list)
+                )
+                for dcm in dcms:
+                    dcm.AcquisitionMatrix = [0, 128, 128, 0]
+                with self.assertLogs(hazen_tools.logger, "WARNING") as logs:
+                    task.run()
+                expected = "saved as 256 x 256 but acquired as 128 x 128"
+                assert any(expected in m for m in logs.output)
+
+
+class TestRescaleOffset(unittest.TestCase):
+    def test_get_rescale_offset(self):
+        rescale = pydicom.Dataset()
+        rescale.RescaleIntercept, rescale.RescaleSlope = -2000, 2
+        group = pydicom.Dataset()
+        group.PixelValueTransformationSequence = [rescale]
+        enhanced = pydicom.Dataset()
+        enhanced.PerFrameFunctionalGroupsSequence = [group]
+        no_slope = pydicom.Dataset()
+        no_slope.RescaleIntercept = -2000
+        for name, dcm, expected in (
+            ("classic", rescale, -1000),
+            ("enhanced", enhanced, -1000),
+            ("no slope", no_slope, -2000),
+            ("no tags", pydicom.Dataset(), 0),
+        ):
+            with self.subTest(name):
+                assert hazen_tools.get_rescale_offset(dcm) == expected
 
 
 class TestOpenReportImages(unittest.TestCase):
