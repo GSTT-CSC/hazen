@@ -49,14 +49,24 @@ from hazenlib.orchestration import (
 )
 from hazenlib.protocols.acr_gstt import ACRGSTTProtocol
 from hazenlib.protocols.acr_remote import ACRRemoteProtocol
-from hazenlib.protocols.engine import SessionProtocol
+from hazenlib.protocols.confirmation import (
+    confirm_in_browser,
+    page_images,
+    skipped_tests,
+)
+from hazenlib.protocols.engine import (
+    Answer,
+    ImageKey,
+    SessionProtocol,
+    StepOutcome,
+)
 from hazenlib.protocols.outputs import (
     make_montage,
     table_records,
     write_records,
     write_workbook,
 )
-from hazenlib.utils import get_dicom_files, open_report_images
+from hazenlib.utils import get_dicom_files, has_display, open_report_images
 
 # Protocols run over one session folder, by CLI command
 PROTOCOLS: dict[str, type[SessionProtocol]] = {
@@ -334,12 +344,24 @@ def get_parser() -> argparse.ArgumentParser:
         help="Whether to generate report images (enabled by default)",
     )
     session_parser.add_argument(
+        "--confirm",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Whether to check the ROI and line placement on each image in"
+            " the browser before the results are written (enabled by"
+            " default, unless --no-report or --no-show is given or there"
+            " is no display)"
+        ),
+    )
+    session_parser.add_argument(
         "--show",
         action=argparse.BooleanOptionalAction,
         default=None,
         help=(
-            "Whether to open the montage of report images in the default"
-            " image viewer after the run (enabled by default)"
+            "Whether to open the images after the run: the browser page"
+            " to confirm them or, with --no-confirm, a montage in the"
+            " default image viewer (enabled by default)"
         ),
     )
     session_parser.add_argument(
@@ -397,14 +419,33 @@ def get_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def should_confirm(args: argparse.Namespace) -> bool:
+    """Whether to ask the user to confirm a session protocol's images."""
+    if args.confirm is False or (args.confirm is None and args.show is False):
+        return False
+    if args.report and has_display():
+        return True
+    if args.confirm:
+        logger.warning(
+            "--confirm has no effect %s: the results will be marked"
+            " 'not confirmed'",
+            "without a display" if args.report else "with --no-report",
+        )
+    return False
+
+
 def run_protocol(
     cls: type[SessionProtocol],
     args: argparse.Namespace,
 ) -> int:
     """Run a session protocol from parsed arguments.
 
+    The results are written once the user has confirmed or rejected each
+    image, or straight away if they are not asked to.
+
     Returns:
-        Exit code: 1 if any step failed, otherwise 0.
+        Exit code: 1 if any step failed or the user stopped before
+        answering, otherwise 0.
 
     Raises:
         ValueError: If xlsx is asked for on stdout, or the session
@@ -421,19 +462,42 @@ def run_protocol(
         report_dir=args.output,
     )
     outcomes = protocol.run()
-    table = protocol.table(outcomes)
     result = args.result or (
         protocol.session.path / f"hazen_results.{args.format}"
     )
-    if args.format == "xlsx":
-        write_workbook(
-            table,
-            protocol.images(outcomes),
-            result,
-            protocol.image_records(outcomes),
-        )
+
+    def write(outcomes: list[StepOutcome]) -> None:
+        table = protocol.table(outcomes)
+        if args.format == "xlsx":
+            write_workbook(
+                table,
+                protocol.images(outcomes),
+                result,
+                protocol.image_records(outcomes),
+            )
+        else:
+            write_records(table_records(table), args.format, result)
+
+    images = page_images(protocol, outcomes)
+    confirming = bool(images) and should_confirm(args)
+    if confirming:
+        confirmed = outcomes
+
+        def finish(answers: dict[ImageKey, Answer]) -> str:
+            nonlocal confirmed
+            confirmed = protocol.confirm(outcomes, answers)
+            write(confirmed)
+            return "In the terminal" if result == "-" else str(result)
+
+        skipped = skipped_tests(protocol, outcomes)
+        if not confirm_in_browser(images, skipped, finish):
+            print("Stopped before confirming: no results written.")  # noqa: T201
+            if result != "-" and Path(result).exists():
+                print(f"{result} is from an earlier run.")  # noqa: T201
+            return 1
+        outcomes = confirmed
     else:
-        write_records(table_records(table), args.format, result)
+        write(outcomes)
 
     print(protocol.summary(outcomes))  # noqa: T201
     if result != "-":
@@ -444,7 +508,7 @@ def run_protocol(
         montage = protocol.report_dir / "montage.png"
         make_montage(protocol.tiles(outcomes), montage)
         print(f"Montage: {montage}")  # noqa: T201
-        if args.show is not False:
+        if args.show is not False and not confirming:
             open_report_images([montage])
     elif args.show:
         logger.warning(

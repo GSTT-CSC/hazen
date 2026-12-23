@@ -237,8 +237,8 @@ Check the unreleased changes below to decide whether you need them.
   its report images open in your default image viewer so you can check them visually. Add `--no-show` to stop this.
   `acr_all` does not open images unless you pass `--show`, and `hazen batch` never opens them. Nothing is opened when
   the `CI` environment variable is set or on Linux without a display.
-- **`acr_gstt` and `acr_remote`: one montage for a visual check.** Each run writes `hazen_report/montage.png` and opens
-  it when it finishes (`--no-show` to stop this); the individual report images are not opened. The montage has one row
+- **`acr_gstt` and `acr_remote`: one montage for a visual check.** Each run writes `hazen_report/montage.png`, opened
+  when it finishes only if you turn off the confirmation page below with `--no-confirm`. The montage has one row
   per coil and plane and one tile per report image, showing only the phantom with its ROIs and lines, captioned with
   the result (e.g. `HEAD_TRA: Slice Thickness = 4.98mm`). Skipped tests are grey tiles. The ACR tasks also
   save each tile next to its report image as `*_overlay.png`.
@@ -248,6 +248,13 @@ Check the unreleased changes below to decide whether you need them.
   only one of its two series was affected, as they used to be subtracted in different orientations. When an ACR
   measurement fails, the slice it failed on is now saved as `*_failed.png` with the reason, and is shown in the
   `acr_gstt` and `acr_remote` montage and workbook.
+- **`acr_gstt` and `acr_remote`: check the images before the results are written.** hazen now opens a page in your
+  browser showing each test's ROIs and lines beside a reference image. Click any that are in the wrong place and press
+  Enter to confirm the rest. Nothing is written until every image is answered, and closing the page or pressing Ctrl+C
+  writes no results. A value whose image you reject is kept but marked failed, and if you reject slice thickness,
+  `acr_gstt` recalculates SNR with the nominal slice thickness. The page runs only on your own computer. Use
+  `--no-confirm` in scripts: the results are then marked `not confirmed`, as they are with `--no-report`, `--no-show`,
+  the `CI` environment variable or no display.
 - **`acr_gstt` and `acr_remote`: failed slices and confirmation.** Slice position and geometric accuracy use two slices
   each. If hazen can't measure one of them, the test now counts as failed: that slice's cells are red, `hazen` exits
   with a non-zero status, and the other slice keeps its values. CSV, TSV and JSON results say `failed` instead of

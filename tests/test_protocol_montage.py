@@ -203,6 +203,10 @@ class TestTaskOverlays(unittest.TestCase):
                     self.assertEqual(
                         set(result.overlays), slices if report else set()
                     )
+                    # The reason is kept for the confirmation page
+                    self.assertEqual(
+                        result.failures, dict.fromkeys(slices, "no wedge")
+                    )
                     images = [*result.report_images, *result.overlays.values()]
                     self.assertEqual(len(images), 2 * len(slices) * report)
                     for image in images:

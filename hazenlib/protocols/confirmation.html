@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hazen: check the images</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: dark;
+  --bg: #16191c; --panel: #20252a; --line: #56616b; --text: #e9edf0;
+  --dim: #a9b4bd; --ok: #5cc48a; --bad: #ff8a75; --focus: #7cb8ff;
+}
+body {
+  margin: 0; height: 100vh; background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, "Segoe UI", sans-serif;
+}
+#app { height: 100%; display: flex; flex-direction: column; padding: 14px 20px }
+h1 { font-size: 22px; margin: 0; font-weight: 600 }
+h2 { font-size: 17px; margin: 18px 0 4px; font-weight: 600 }
+p, ul { margin: 0 0 8px }
+.dim { color: var(--dim) } .bad { color: var(--bad) } .ok { color: var(--ok) }
+.top, .foot { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap }
+.foot { margin-top: 12px }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+.bar { height: 4px; background: var(--panel); margin: 8px 0 10px }
+.bar i { display: block; height: 100%; background: var(--ok) }
+button, input {
+  font: inherit; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px;
+}
+button { cursor: pointer; white-space: nowrap }
+button:not(.pic):hover:enabled { border-color: var(--text) }
+.pic:hover:enabled { filter: brightness(1.15) }
+button:disabled { opacity: .45; cursor: default }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
+button.yes { background: #1f6b45; border-color: #2f8f5f }
+button.no { background: #7a3226; border-color: #a3483a }
+kbd { font: 13px ui-monospace, Consolas, monospace; border: 1px solid; border-radius: 4px; padding: 0 5px; margin-left: 6px }
+#grid { flex: 1; min-height: 0; display: grid; gap: 12px; justify-content: center; align-content: center }
+figure { margin: 0; min-width: 0 }
+figcaption { height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden }
+figcaption button { padding: 1px 8px; font-size: 14px }
+.pic { display: block; width: 100%; padding: 0; background: #000; border: 3px solid var(--line); border-radius: 4px; overflow: hidden }
+.pic:disabled { opacity: 1 }
+.pic img, .none { display: block; width: 100%; height: 100%; object-fit: contain }
+.none { display: grid; place-items: center; background: #33393f }
+.confirmed .pic { border-color: var(--ok) } .wrong .pic { border-color: var(--bad) }
+#zoom { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+#zoom figure { min-height: 0; display: flex; flex-direction: column }
+#zoom .pic { flex: 1; min-height: 0 }
+.done { overflow: auto; max-width: 900px; width: 100%; margin: auto }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 }
+td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top }
+form { margin-top: 18px }
+</style>
+</head>
+<body>
+<div id="app"><p>Loading the images...</p></div>
+<script>
+"use strict";
+const app = document.getElementById("app");
+const GONE = "hazen is no longer running, so no results were written. Run it again.";
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+// answers: by image number, true (right), false (wrong) or "seen" (hazen
+// could not measure it). Kept for this tab, so reloading loses nothing.
+const KEY = location.pathname;
+const saved = JSON.parse(sessionStorage.getItem(KEY) || "{}");
+const answers = saved.answers || {};
+let name = saved.name || "", page = saved.page || 0;
+let images = [], skipped = [], tests = [], zoomed = null, busy = false, over = false;
+
+const save = () => sessionStorage.setItem(KEY, JSON.stringify({answers, name, page}));
+const answered = i => answers[i] !== undefined;
+const complete = t => t.images.every(answered);
+const label = i => `${images[i].column}: ${images[i].title}`;
+
+function status(i) {
+  if (images[i].failed !== null) return `<span class="bad">Not measured</span>`;
+  if (answers[i] === false) return `<span class="bad">Wrong</span>`;
+  return answers[i] ? `<span class="ok">Right</span>` : "";
+}
+const state = i => images[i].failed !== null || answers[i] === false ? "wrong" : answers[i] ? "confirmed" : "";
+const img = (src, alt) => src ? `<img src="${src}" alt="${esc(alt)}">` : `<span class="none">No image was saved</span>`;
+
+function testScreen() {
+  const t = tests[page];
+  const measured = t.images.filter(i => images[i].failed === null);
+  const failed = t.images.filter(i => images[i].failed !== null);
+  const next = !measured.length ? "Seen, continue"
+    : t.images.some(i => state(i) === "wrong") ? "The others are right" : "All are right";
+  return `<div class="top"><h1>${esc(t.title)}</h1><span class="dim">Test ${page + 1} of ${tests.length}</span></div>
+<div class="bar"><i style="width:${100 * tests.filter(complete).length / tests.length}%"></i></div>
+<p>${esc(t.check)}${measured.length ? ` <span class="dim">Click any image where the placement is wrong, then confirm the rest.</span>` : ""}</p>
+${failed.map(i => `<p class="bad">${esc(images[i].column)}: hazen could not measure this. ${esc(images[i].failed)}</p>`).join("")}
+<div id="grid"><figure><figcaption class="dim">What it should look like</figcaption><div class="pic">${img(t.reference, "Reference")}</div></figure>
+${t.images.map(i => `<figure class="${state(i)}"><figcaption><span>${esc(images[i].column)} ${status(i)}</span><button data-zoom="${i}" aria-label="Enlarge ${esc(images[i].column)}">Enlarge</button></figcaption>
+<button class="pic" data-toggle="${i}" aria-pressed="${answers[i] === false}" aria-label="${esc(images[i].column)}: placement is wrong" ${images[i].failed !== null ? "disabled" : ""}>${img(images[i].src, images[i].column)}</button></figure>`).join("")}</div>
+<div class="foot"><button class="yes" data-rest>${next}<kbd>Enter</kbd></button>
+<div class="row"><button data-page="${page - 1}" ${page ? "" : "disabled"}>Back<kbd>&larr;</kbd></button>
+<button data-page="${page + 1}" ${complete(t) ? "" : "disabled"}>Next<kbd>&rarr;</kbd></button></div></div>`;
+}
+
+function zoomScreen() {
+  const i = zoomed, t = tests[page], k = t.images.indexOf(i), wrong = answers[i] === false;
+  return `<div class="top"><h1>${esc(label(i))} ${status(i)}</h1><button data-close>Close<kbd>Esc</kbd></button></div>
+<p>${esc(images[i].failed ?? t.check)}</p>
+<div id="zoom"><figure><figcaption class="dim">What it should look like</figcaption><div class="pic">${img(t.reference, "Reference")}</div></figure>
+<figure class="${state(i)}"><figcaption>This scan</figcaption><div class="pic">${img(images[i].src, images[i].column)}</div></figure></div>
+<div class="foot">${images[i].failed !== null ? "<span></span>" : `<button class="${wrong ? "" : "no"}" data-toggle="${i}">${wrong ? "Placement is not wrong" : "Placement is wrong"}<kbd>X</kbd></button>`}
+<div class="row"><button data-zoom="${t.images[k - 1]}" ${k > 0 ? "" : "disabled"}>Previous<kbd>&larr;</kbd></button>
+<button data-zoom="${t.images[k + 1]}" ${k < t.images.length - 1 ? "" : "disabled"}>Next<kbd>&rarr;</kbd></button></div></div>`;
+}
+
+function reviewScreen() {
+  const all = images.map((_, i) => i);
+  const list = (title, found, text) => !found.length ? "" : `<h2>${title}</h2><table>${found.map(i =>
+    `<tr><td>${esc(label(i))}</td>${text ? `<td>${text(i)}</td>` : ""}<td><button data-look="${i}">Look again</button></td></tr>`).join("")}</table>`;
+  return `<div class="done"><h1>Check your answers</h1>
+<p>${all.filter(i => answers[i] === true).length} of ${images.length} images confirmed.</p>
+${list("You marked these wrong", all.filter(i => answers[i] === false))}
+${list("hazen could not measure these", all.filter(i => images[i].failed !== null), i => esc(images[i].failed))}
+${all.some(i => state(i) === "wrong") ? "<p>All of these count as failed in the results. Values you marked wrong are kept, in red.</p>" : ""}
+${skipped.length ? `<h2>Skipped tests</h2><ul>${skipped.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
+<form class="row"><label>Your name or initials (optional) <input id="name" maxlength="100" value="${esc(name)}"></label>
+<button class="yes" id="write">Write results</button><button type="button" data-page="${tests.length - 1}">Back</button></form>
+<p id="message" class="bad" role="alert"></p></div>`;
+}
+
+// Largest square images that fit, in however many columns that takes
+function fit() {
+  const grid = document.getElementById("grid");
+  if (!grid) return;
+  const gap = 12, caption = 34, n = grid.children.length;
+  let best = [0, 1];
+  for (let c = 1; c <= n; c++) {
+    const r = Math.ceil(n / c);
+    const size = Math.min((grid.clientWidth - gap * (c - 1)) / c, (grid.clientHeight - gap * (r - 1)) / r - caption);
+    if (size > best[0]) best = [size, c];
+  }
+  const size = Math.max(120, Math.floor(best[0]));
+  grid.style.gridTemplateColumns = `repeat(${best[1]}, ${size}px)`;
+  grid.querySelectorAll(".pic").forEach(p => p.style.height = `${size}px`);
+}
+
+function draw() {
+  save();
+  app.innerHTML = zoomed !== null ? zoomScreen() : page < tests.length ? testScreen() : reviewScreen();
+  fit();
+}
+
+function go(to) {
+  if (to < 0 || to > tests.length) return;
+  // The last screen only once everything is answered
+  if (to === tests.length && !tests.every(complete)) to = tests.findIndex(t => !complete(t));
+  page = to; zoomed = null; draw();
+}
+function toggle(i) {
+  if (images[i].failed !== null) return;
+  if (answers[i] === false) delete answers[i]; else answers[i] = false;
+  draw();
+}
+function confirmRest() {
+  for (const i of tests[page].images) {
+    if (images[i].failed !== null) answers[i] = "seen";
+    else if (answers[i] !== false) answers[i] = true;
+  }
+  const later = tests.findIndex((t, k) => k > page && !complete(t));
+  go(later < 0 ? tests.length : later);
+}
+
+async function write() {
+  if (busy) return;
+  busy = true;
+  const button = document.getElementById("write"), message = document.getElementById("message");
+  button.disabled = true;
+  button.textContent = "Writing results...";
+  message.textContent = "";
+  const sent = Object.fromEntries(Object.entries(answers).filter(([, a]) => a !== "seen"));
+  let reply;
+  try {
+    const response = await fetch("answers", {method: "POST", body: JSON.stringify({answers: sent, name})});
+    reply = response.ok ? await response.json() : {error: "hazen did not accept the answers. Reload this page."};
+  } catch {
+    reply = {error: GONE};
+  }
+  busy = false;
+  if (reply.written !== undefined) {
+    over = true;
+    app.innerHTML = `<div class="done"><h1>Results written</h1><p>${esc(reply.written)}</p><p class="dim">You can close this page.</p></div>`;
+    return;
+  }
+  // The screen may have been redrawn while waiting
+  draw();
+  const shown = document.getElementById("message");
+  if (shown) { shown.textContent = reply.error; shown.scrollIntoView({block: "center"}); }
+}
+
+app.addEventListener("click", e => {
+  const button = e.target.closest("button");
+  if (!button || busy) return;
+  const d = button.dataset;
+  if (d.toggle !== undefined) {
+    toggle(+d.toggle);
+    // Keep the place of someone using the keyboard
+    if (!e.detail) app.querySelector(`[data-toggle="${d.toggle}"]`)?.focus();
+  } else if (d.zoom !== undefined) { zoomed = +d.zoom; draw(); }
+  else if (d.close !== undefined) { zoomed = null; draw(); }
+  else if (d.rest !== undefined) confirmRest();
+  else if (d.page !== undefined) go(+d.page);
+  else if (d.look !== undefined) { go(tests.findIndex(t => t.images.includes(+d.look))); zoomed = +d.look; draw(); }
+});
+app.addEventListener("input", e => { if (e.target.id === "name") { name = e.target.value; save(); } });
+app.addEventListener("submit", e => { e.preventDefault(); write(); });
+addEventListener("resize", fit);
+addEventListener("keydown", e => {
+  if (over || !tests.length || page >= tests.length || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const press = selector => { const b = app.querySelector(selector); if (b && !b.disabled) b.click(); };
+  if (zoomed !== null) {
+    const k = tests[page].images.indexOf(zoomed);
+    if (e.key === "Escape") press("[data-close]");
+    else if (e.key.toLowerCase() === "x") toggle(zoomed);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const to = tests[page].images[k + (e.key === "ArrowLeft" ? -1 : 1)];
+      if (to !== undefined) { zoomed = to; draw(); }
+    }
+  } else if (e.key === "Enter" && !e.target.closest("button")) { e.preventDefault(); confirmRest(); }
+  else if (e.key === "ArrowLeft") press(`[data-page="${page - 1}"]`);
+  else if (e.key === "ArrowRight") press(`[data-page="${page + 1}"]`);
+});
+
+// Tell hazen when the page opens and closes. A reload is a new visit, so it
+// also closes the last one in case the browser dropped it without saying.
+const visit = Math.random().toString(36).slice(2);
+addEventListener("pageshow", () => {
+  navigator.sendBeacon(`opened/${visit}`);
+  const last = sessionStorage.getItem("visit");
+  if (last && last !== visit) navigator.sendBeacon(`closed/${last}`);
+  sessionStorage.setItem("visit", visit);
+});
+addEventListener("pagehide", () => navigator.sendBeacon(`closed/${visit}`));
+
+async function load(url) {
+  const response = await fetch(url);
+  return response.ok ? URL.createObjectURL(await response.blob()) : null;
+}
+async function start() {
+  const data = await (await fetch("data")).json();
+  skipped = data.skipped;
+  const byTitle = new Map();
+  // All loaded before the first answer, so none is confirmed unseen
+  const sources = await Promise.all(data.images.map((x, i) => x.saved ? load(`image/${i}`) : null));
+  data.images.forEach((x, i) => {
+    x.src = sources[i];
+    if (!byTitle.has(x.title)) byTitle.set(x.title, {title: x.title, check: x.check, images: []});
+    byTitle.get(x.title).images.push(i);
+  });
+  images = data.images;
+  tests = [...byTitle.values()];
+  await Promise.all(tests.map(async t => { t.reference = await load(`reference/${t.images[0]}`); }));
+  go(Math.min(page, tests.length));
+}
+start().catch(() => { app.innerHTML = `<p class="bad" role="alert">${GONE}</p>`; });
+</script>
+</body>
+</html>

@@ -1269,6 +1269,18 @@ def wait_on_parallel_results(fxn, arg_list=None, *, debug: bool = False):
         return results
 
 
+def has_display() -> bool:
+    """Whether there is likely to be a user at a screen.
+
+    False when running under CI or on Linux without a display.
+    """
+    if os.environ.get("CI"):
+        return False
+    return not sys.platform.startswith("linux") or bool(
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    )
+
+
 def open_report_images(paths) -> None:
     """Open report images in the operating system's default image viewer.
 
@@ -1282,13 +1294,8 @@ def open_report_images(paths) -> None:
     paths = [str(p) for p in paths]
     if not paths:
         return
-    if os.environ.get("CI"):
-        logger.debug("CI environment detected, not opening report images")
-        return
-    if sys.platform.startswith("linux") and not (
-        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    ):
-        logger.debug("No display available, not opening report images")
+    if not has_display():
+        logger.debug("CI or no display, not opening report images")
         return
 
     logger.info("Opening %s report image(s)", len(paths))

@@ -77,6 +77,7 @@ class HazenTask:
         self.report_path.mkdir(parents=True, exist_ok=True)
         self.report_files: list[str] = []
         self.overlays: dict[int | None, str] = {}
+        self.failures: dict[int | None, str] = {}
 
     def init_result_dict(self, desc: str = "") -> Result:
         """Initialise measurement results holder and input description.
@@ -85,11 +86,14 @@ class HazenTask:
             d : holds measurement results and task input description.
 
         """
-        return Result(
+        result = Result(
             task=type(self).__name__,
             desc=desc,
             files=[p.as_posix() for p in self._data_paths],
         )
+        # Shared, so failures recorded later are on the result too
+        result.failures = self.failures
+        return result
 
     def save_overlay(
         self,
@@ -129,10 +133,10 @@ class HazenTask:
         error: Exception,
         slice_number: int | None = None,
     ) -> None:
-        """Save the slice a measurement failed on as its report image.
+        """Record why a measurement failed and save the slice it failed on.
 
         The slice is shown as it was analysed, so that the user can see why
-        the measurement failed. Does nothing if reports are off, and never
+        the measurement failed. No image is saved if reports are off. Never
         raises, as it is called while handling the measurement's own error.
 
         Args:
@@ -141,6 +145,7 @@ class HazenTask:
             slice_number: Slice shown, for tasks with several figures.
 
         """
+        self.failures[slice_number] = str(error)
         if not self.report:
             return
         try:

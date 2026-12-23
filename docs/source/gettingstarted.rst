@@ -168,8 +168,8 @@ The ``--report`` option provides additional information for some of the function
 After a single task finishes, its report images open in your default image
 viewer so you can check them visually. Use ``--no-show`` to stop this. For
 ``acr_all`` the images are only opened if you pass ``--show``, and
-``hazen batch`` never opens them. ``acr_gstt`` and ``acr_remote`` open a
-single montage instead (see their outputs below):
+``hazen batch`` never opens them. ``acr_gstt`` and ``acr_remote`` open a page
+to confirm the images instead (see `Confirming the Images`_):
 
 .. code-block:: bash
 
@@ -520,6 +520,37 @@ be measured; the other slice keeps its values. ``hazen`` exits with
 a non-zero status if anything failed. SNR is skipped, not measured with the
 single-image method, when the repeat series is missing.
 
+Confirming the Images
+"""""""""""""""""""""
+Before writing any results, ``acr_gstt`` and ``acr_remote`` open a page in your
+browser so you can check that the ROIs and lines are in the right place. It
+shows one test at a time: a reference image, then the image of every coil and
+plane.
+
+1. Click any image where the placement is wrong. *Enlarge* shows it at a larger
+   size beside the reference.
+2. Press Enter to confirm the rest and go to the next test.
+3. On the last screen, check your answers, add your name if you want it
+   recorded, and choose *Write results*.
+
+An image hazen could not measure is shown with the reason, and skipped tests are
+listed on the last screen.
+
+- A value whose image you reject stays in the results, marked failed. Measure it
+  again by hand.
+- If you reject slice thickness, ``acr_gstt`` recalculates SNR on the same coil
+  and plane with the nominal slice thickness.
+- Reloading the page keeps your answers. Closing it, or pressing Ctrl+C in the
+  terminal, stops hazen without writing results, and it exits with a non-zero
+  status.
+- If the results file cannot be written, for example because it is open in
+  Excel, the page says so and you can try again.
+
+The page is served by hazen to your own computer only. Use ``--no-confirm`` to
+write the results without asking, for example in a script. They are then marked
+``not confirmed``. The same happens with ``--no-report`` or ``--no-show``, when
+the ``CI`` environment variable is set, and on Linux without a display.
+
 Outputs
 """""""
 - ``<session>/hazen_results.xlsx``. The *Results* sheet has one row per test
@@ -538,8 +569,8 @@ Outputs
 - ``<session>/hazen_report/<Role>/<Task>/`` report images (``--output`` to change,
   ``--no-report`` to disable).
 - ``<session>/hazen_report/montage.png`` one image for a visual check of the
-  whole session, opened in your default image viewer when the run finishes
-  (``--no-show`` to stop this; the individual report images are never opened).
+  whole session, opened in your default image viewer when the run finishes if
+  you use ``--no-confirm`` (add ``--no-show`` to stop this).
   It has one row per coil and plane and one tile per report image, showing
   only the phantom with its ROIs and lines, captioned with the result, e.g.
   ``HEAD_TRA: Slice Thickness = 4.98mm``. A failed test shows the
@@ -646,8 +677,8 @@ As for ``acr_gstt``: ``<session>/hazen_results.xlsx`` (``--result`` and
 ``COR``) and image sheets labelled e.g. ``COR_SlicePosition``, and
 ``<session>/hazen_report/<Role>/<Task>/`` report images (``--output`` to
 change, ``--no-report`` to disable), and the
-``<session>/hazen_report/montage.png`` visual check opened at the end
-(``--no-show`` to stop this). There is no ``--vendor`` option.
+``<session>/hazen_report/montage.png`` visual check. The images are confirmed
+first, as described in `Confirming the Images`_. There is no ``--vendor`` option.
 
 Web interface
 ^^^^^^^^^^^^^

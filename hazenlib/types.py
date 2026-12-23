@@ -259,6 +259,8 @@ class Result(JsonSerializableMixin):
         # Annotated phantom panels for protocol montages, by the slice
         # shown (None when the task has a single figure)
         self.overlays: dict[int | None, str] = {}
+        # Why a measurement failed, by slice as for the overlays
+        self.failures: dict[int | None, str] = {}
 
         if _load_metadata:
             self.metadata = Metadata(files=self.files)

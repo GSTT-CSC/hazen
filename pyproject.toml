@@ -54,6 +54,9 @@ dev = [
 where = ["."]
 include = ["hazenlib*", "tests"]
 
+[tool.setuptools.package-data]
+"hazenlib.protocols" = ["*.html", "reference_images/*"]
+
 [tool.pytest.ini_options]
 markers = [
     "slow: marks tests as slow (excluded from test-fast)",
