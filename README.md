@@ -248,6 +248,11 @@ Check the unreleased changes below to decide whether you need them.
   only one of its two series was affected, as they used to be subtracted in different orientations. When an ACR
   measurement fails, the slice it failed on is now saved as `*_failed.png` with the reason, and is shown in the
   `acr_gstt` and `acr_remote` montage and workbook.
+- **`acr_gstt` and `acr_remote`: failed slices and confirmation.** Slice position and geometric accuracy use two slices
+  each. If hazen can't measure one of them, the test now counts as failed: that slice's cells are red, `hazen` exits
+  with a non-zero status, and the other slice keeps its values. CSV, TSV and JSON results say `failed` instead of
+  leaving the cell empty. A `confirmation` row and a *Confirmation* sheet in the workbook record whether the ROI and
+  line placement was checked.
 - **Python 3.14 support and simpler install.** hazen now supports Python 3.11 to 3.14 (2.0.0 stops at 3.13). Don't use
   Python 3.15 yet: some packages hazen needs, such as numpy, have no ready-built version for it. hazen no longer
   depends on `imutils` or `opencv-python`: it uses only `opencv-python-headless`, so installing needs no build step and

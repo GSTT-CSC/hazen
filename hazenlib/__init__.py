@@ -426,7 +426,12 @@ def run_protocol(
         protocol.session.path / f"hazen_results.{args.format}"
     )
     if args.format == "xlsx":
-        write_workbook(table, protocol.images(outcomes), result)
+        write_workbook(
+            table,
+            protocol.images(outcomes),
+            result,
+            protocol.image_records(outcomes),
+        )
     else:
         write_records(table_records(table), args.format, result)
 

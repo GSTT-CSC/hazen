@@ -31,7 +31,7 @@ from PIL import Image as PILImage
 
 Record = dict[str, Any]
 
-# Excel's "light red fill", for skipped or failed steps
+# Excel's "light red fill", for skipped, failed or rejected cells
 MISSING_FILL = PatternFill("solid", fgColor="FFC7CE")
 
 # Report images are scaled to this width (px) and laid out side by side
@@ -66,17 +66,21 @@ def write_workbook(
     table: Table,
     images: Mapping[str, Sequence[ImageGroup]],
     path: str | Path,
+    confirmation: Sequence[Record] = (),
 ) -> None:
     """Write the results table and one image sheet per test to *path*.
 
     Units are kept in each cell's number format so values stay numeric,
-    cells of skipped or failed steps are filled red, and each test's
-    name is merged down its rows.
+    skipped and failed cells are filled red, and each test's name is
+    merged down its rows. *confirmation*, one record per image, goes on
+    a sheet of its own after the results.
     """
     wb = Workbook()
     ws = wb.worksheets[0]
     ws.title = "Results"
     _write_results(ws, table)
+    if confirmation:
+        _write_confirmation(wb.create_sheet("Confirmation"), confirmation)
     tests = dict.fromkeys(row.test for row in table.rows)
     for test in [*tests, *(t for t in images if t not in tests)]:
         if images.get(test):
@@ -102,8 +106,9 @@ def _write_results(ws: Any, table: Table) -> None:
             if value is None:
                 continue
             cell = ws.cell(row_number, col)
-            if value.missing:
+            if value.missing or value.failed:
                 cell.fill = MISSING_FILL
+            if value.missing:
                 continue
             cell.value = value.value
             if value.unit:
@@ -122,6 +127,19 @@ def _write_results(ws: Any, table: Table) -> None:
     ws.column_dimensions["B"].width = 32
     for col in range(3, len(table.columns) + 3):
         ws.column_dimensions[get_column_letter(col)].width = 14
+
+
+def _write_confirmation(ws: Any, records: Sequence[Record]) -> None:
+    """Write one row per image, with the user's answer."""
+    ws.append(list(records[0]))
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    ws.freeze_panes = "A2"
+    for record in records:
+        # An empty string would make a cell that is not blank
+        ws.append([None if v == "" else v for v in record.values()])
+    for col, width in enumerate((16, 20, 8, 16, 26, 20), start=1):
+        ws.column_dimensions[get_column_letter(col)].width = width
 
 
 def _add_image_sheet(ws: Any, groups: Sequence[ImageGroup]) -> None:
@@ -219,8 +237,10 @@ def make_montage(tiles: Sequence[Tile], path: str | Path) -> None:
 def table_records(table: Table) -> list[Record]:
     """The results table as records for CSV/TSV/JSON.
 
-    Units are written after each value, and skipped or failed cells
-    are left empty like blank ones.
+    Units are written after each value, e.g. ``97.0 %``. A value that
+    failed as its image was rejected is ``97.0 % (failed)`` and one
+    hazen could not measure is ``failed``. Skipped cells are left empty
+    like blank ones.
     """
     records = []
     for row in table.rows:
@@ -228,11 +248,13 @@ def table_records(table: Table) -> list[Record]:
         for column in table.columns:
             cell = row.cells.get(column)
             if cell is None or cell.missing:
-                record[column] = ""
-            elif cell.unit:
-                record[column] = f"{_cell_value(cell.value)} {cell.unit}"
-            else:
-                record[column] = _cell_value(cell.value)
+                failed = cell is not None and cell.failed
+                record[column] = "failed" if failed else ""
+                continue
+            value = _cell_value(cell.value)
+            if cell.unit:
+                value = f"{value} {cell.unit}"
+            record[column] = f"{value} (failed)" if cell.failed else value
         records.append(record)
     return records
 

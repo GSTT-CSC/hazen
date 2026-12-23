@@ -19,13 +19,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from hazenlib.types import Measurement, Result
 
 # Python imports
 import datetime
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -38,13 +40,14 @@ from hazenlib._version import __version__
 from hazenlib.ACRObject import ACRObject
 from hazenlib.orchestration import init_task
 from hazenlib.orientation import describe_orientation
-from hazenlib.protocols.outputs import ImageGroup, Tile
+from hazenlib.protocols.outputs import ImageGroup, Record, Tile
 from hazenlib.utils import get_slice_thickness, wait_on_parallel_results
 
 logger = logging.getLogger(__name__)
 
 Status = Literal["ok", "skipped", "failed"]
 ListedKind = Literal["ignored", "uncorrected", "visual_check", "unknown"]
+ImageState = Literal["not confirmed", "confirmed", "rejected", "failed"]
 
 # Default report image folder inside a session, not an acquisition
 REPORT_DIR_NAME = "hazen_report"
@@ -192,27 +195,66 @@ class Step:
 ############
 
 
+@dataclass(frozen=True)
+class ImageCheck:
+    """Whether the ROIs and lines on one image are in the right place.
+
+    ``failed`` is an image hazen could not measure, whatever the user
+    answered; ``rejected`` is one it measured in the wrong place.
+    """
+
+    state: ImageState
+    at: str = ""
+    by: str = ""
+
+
+# Role, test and slice (None when the test has a single image)
+ImageKey = tuple[str, str, int | None]
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The user's answer for one image: when, and by whom if given."""
+
+    confirmed: bool
+    at: str
+    by: str = ""
+
+
 @dataclass
 class StepOutcome:
-    """What happened when a step was run."""
+    """What happened when a step was run.
+
+    *images* has one entry per figure of the step, by the slice shown
+    (None when the task has a single figure); it is empty if skipped.
+    """
 
     step: Step
     status: Status
     detail: str = ""
     result: Result | None = None
+    images: dict[int | None, ImageCheck] = field(default_factory=dict)
     slice_width: float | None = None
     slice_width_source: str | None = None
 
 
 @dataclass(frozen=True)
 class Cell:
-    """One value of the results table; *missing* marks a skipped or
-    failed step that should have filled it.
+    """One value of the results table.
+
+    Attributes:
+        value: The measurement, None if there is none.
+        unit: Unit of the value.
+        missing: A skipped or failed step should have filled it.
+        failed: Hazen could not measure it (also *missing*), or its
+            image was rejected (the value is kept).
+
     """
 
     value: Any
     unit: str = ""
     missing: bool = False
+    failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -266,15 +308,38 @@ _SHORT_LABELS = {
 }
 
 
+def _is_of_slice(label: str, slice_number: int | None) -> bool:
+    """Whether a measurement label belongs to the figure of a slice."""
+    return slice_number is None or bool(
+        re.search(rf"slice {slice_number}\b", label, re.IGNORECASE),
+    )
+
+
+def _figure_finals(
+    result: Result | None,
+    slice_number: int | None,
+) -> list[Measurement]:
+    """Final measurements shown on one figure of a step."""
+    if result is None:
+        return []
+    return [
+        m
+        for m in result.measurements
+        if m.final and _is_of_slice(_measurement_label(m), slice_number)
+    ]
+
+
+def _figure_slices(step: Step) -> tuple[int | None, ...]:
+    """Slices of the figures a step saves, (None,) for a single one."""
+    return _FIGURE_SLICES.get(step.task, (None,))
+
+
 def _tile_value(result: Result, slice_number: int | None) -> str:
     """Final measurement(s) of one figure, e.g. ``4.98mm``.
 
     Several values are named, e.g. ``H 190.10, V 189.80 mm``.
     """
-    finals = [m for m in result.measurements if m.final]
-    if slice_number is not None:
-        of_slice = re.compile(rf"slice {slice_number}\b", re.IGNORECASE)
-        finals = [m for m in finals if of_slice.search(_measurement_label(m))]
+    finals = _figure_finals(result, slice_number)
     # SNR by subtraction is the protocol's value when both methods ran
     finals = [m for m in finals if m.subtype == "subtraction"] or finals
     if not finals:
@@ -300,6 +365,31 @@ def _tile_value(result: Result, slice_number: int | None) -> str:
     return ", ".join(values) + unit
 
 
+def _with_answers(
+    outcome: StepOutcome,
+    answers: Mapping[ImageKey, Answer],
+) -> StepOutcome:
+    """Copy of an outcome with the user's answers; a rejection fails it."""
+    images = dict(outcome.images)
+    rejected = []
+    for n, check in outcome.images.items():
+        if check.state == "failed":
+            continue
+        answer = answers[outcome.step.role, outcome.step.test, n]
+        state: ImageState = "confirmed" if answer.confirmed else "rejected"
+        images[n] = ImageCheck(state, answer.at, answer.by)
+        if not answer.confirmed:
+            rejected.append("rejected" if n is None else f"slice {n} rejected")
+    if not rejected:
+        return replace(outcome, images=images)
+    return replace(
+        outcome,
+        images=images,
+        status="failed",
+        detail="; ".join([*filter(None, [outcome.detail]), *rejected]),
+    )
+
+
 def detect_orientation(files: list[str]) -> tuple[int, bool] | None:
     """(k, flip) correction putting a series in the standard view.
 
@@ -322,13 +412,19 @@ def _execute(
     """Run one step, turning any error into a failed status.
 
     Tasks log and swallow errors in their own analysis, so a result with
-    no final measurements is a failure too.
+    no final measurements for one of its figures is a failure too.
     """
     try:
         task = init_task(step.task, files, **kwargs)
         result = task.run()
-        if not any(m.final for m in result.measurements):
+        slices = _figure_slices(step)
+        failed = [n for n in slices if not _figure_finals(result, n)]
+        if failed == list(slices):
             return "failed", "no final measurements (see the log)", result
+        if failed:
+            names = ", ".join(str(n) for n in failed)
+            detail = f"no measurement on slice {names} (see the log)"
+            return "failed", detail, result
         return "ok", "", result
     # ACRObject calls sys.exit() on unexpected slice orientations, so
     # SystemExit is caught too or it would take down the whole run.
@@ -405,6 +501,8 @@ class SessionProtocol:
             vendor,
         )
         self.steps = self.build_steps(self.vendor)
+        # Correction for each role, found by run()
+        self.orientations: dict[str, tuple[int, bool] | None] = {}
         self.report = report
         self.report_dir = (
             Path(report_dir)
@@ -422,31 +520,43 @@ class SessionProtocol:
             One outcome per step, in step order.
 
         """
-        orientations = self._orientations(debug=debug)
+        self.orientations = self._orientations(debug=debug)
         first_stage = [s for s in self.steps if s.slice_width_from is None]
         outcomes = dict(
             zip(
                 first_stage,
                 self._run_stage(
                     [(s, {}) for s in first_stage],
-                    orientations,
                     debug=debug,
                 ),
                 strict=True,
             ),
         )
 
+        snr_steps = [s for s in self.steps if s.slice_width_from is not None]
+        outcomes.update(
+            self._run_snr(snr_steps, list(outcomes.values()), debug=debug),
+        )
+        return [outcomes[s] for s in self.steps]
+
+    def _run_snr(
+        self,
+        steps: list[Step],
+        outcomes: list[StepOutcome],
+        *,
+        debug: bool,
+    ) -> dict[Step, StepOutcome]:
+        """Run SNR steps normalised by the slice thickness in *outcomes*."""
         thickness = {
             o.step.role: o
-            for o in outcomes.values()
+            for o in outcomes
             if o.step.task == "acr_slice_thickness"
         }
-        snr_steps = [s for s in self.steps if s.slice_width_from is not None]
-        snr_jobs = []
-        widths = {}
-        for step in snr_steps:
+        jobs = []
+        widths = []
+        for step in steps:
             width, measured, source = self._slice_width(step, thickness)
-            widths[step] = (width, source)
+            widths.append((width, source))
             kwargs: dict[str, Any] = {
                 "measured_slice_width": width if measured else None,
             }
@@ -454,22 +564,78 @@ class SessionProtocol:
                 kwargs["subtract"] = list(
                     self.session.roles[step.subtract].files,
                 )
-            snr_jobs.append((step, kwargs))
+            jobs.append((step, kwargs))
 
-        for step, outcome in zip(
-            snr_steps,
-            self._run_stage(snr_jobs, orientations, debug=debug),
-            strict=True,
-        ):
+        found = self._run_stage(jobs, debug=debug)
+        for outcome, (width, source) in zip(found, widths, strict=True):
             if outcome.status == "ok":
-                outcome.slice_width, outcome.slice_width_source = widths[step]
-                outcome.detail = (
-                    f"slice width {outcome.slice_width} mm from"
-                    f" {outcome.slice_width_source}"
-                )
-            outcomes[step] = outcome
+                outcome.slice_width = width
+                outcome.slice_width_source = source
+                outcome.detail = f"slice width {width} mm from {source}"
+        return dict(zip(steps, found, strict=True))
 
-        return [outcomes[s] for s in self.steps]
+    def confirm(
+        self,
+        outcomes: list[StepOutcome],
+        answers: Mapping[ImageKey, Answer],
+        *,
+        debug: bool = False,
+    ) -> list[StepOutcome]:
+        """Apply the user's answers to the images of a run.
+
+        A rejected image's values are kept but marked failed. SNR that
+        was normalised by a rejected slice thickness is run again with
+        the nominal one; its image keeps its answer, as the ROIs do not
+        move.
+
+        Args:
+            outcomes: What :meth:`run` returned, not the result of an
+                earlier call: a rejection is not undone.
+            answers: One per image hazen measured. Images it could not
+                measure stay failed and need none.
+            debug: Run sequentially instead of in parallel.
+
+        Returns:
+            New outcomes, in the same order.
+
+        Raises:
+            ValueError: If an image has no answer.
+
+        """
+        unanswered = [
+            f"{o.step.role} {o.step.test}"
+            + (f" (slice {n})" if n is not None else "")
+            for o in outcomes
+            for n, check in o.images.items()
+            if check.state != "failed"
+            and (o.step.role, o.step.test, n) not in answers
+        ]
+        if unanswered:
+            msg = f"Images not confirmed or rejected: {', '.join(unanswered)}"
+            raise ValueError(msg)
+
+        answered = [_with_answers(o, answers) for o in outcomes]
+        rejected_widths = {
+            o.step.role
+            for o in answered
+            if o.step.task == "acr_slice_thickness"
+            and any(c.state == "rejected" for c in o.images.values())
+        }
+        again = self._run_snr(
+            [
+                o.step
+                for o in answered
+                if o.step.slice_width_from in rejected_widths
+                # Not if it was skipped or gave no value
+                and any(c.state != "failed" for c in o.images.values())
+            ],
+            answered,
+            debug=debug,
+        )
+        return [
+            _with_answers(again[o.step], answers) if o.step in again else o
+            for o in answered
+        ]
 
     def _orientations(
         self,
@@ -503,7 +669,6 @@ class SessionProtocol:
     def _run_stage(
         self,
         jobs: list[tuple[Step, dict[str, Any]]],
-        orientations: dict[str, tuple[int, bool] | None],
         *,
         debug: bool,
     ) -> list[StepOutcome]:
@@ -530,10 +695,16 @@ class SessionProtocol:
             if step.subtract is not None:
                 kwargs = {
                     **kwargs,
-                    "orientation2": orientations[step.subtract],
+                    "orientation2": self.orientations.get(step.subtract),
                 }
             runnable.append(
-                (step, {**kwargs, "orientation": orientations[step.role]}),
+                (
+                    step,
+                    {
+                        **kwargs,
+                        "orientation": self.orientations.get(step.role),
+                    },
+                ),
             )
 
         args = [
@@ -554,7 +725,13 @@ class SessionProtocol:
             results,
             strict=True,
         ):
-            outcomes[step] = StepOutcome(step, status, detail, result)
+            images = {
+                n: ImageCheck(
+                    "not confirmed" if _figure_finals(result, n) else "failed",
+                )
+                for n in _figure_slices(step)
+            }
+            outcomes[step] = StepOutcome(step, status, detail, result, images)
         return [outcomes[step] for step, _ in jobs]
 
     def _slice_width(
@@ -570,7 +747,10 @@ class SessionProtocol:
         """
         from_role = step.slice_width_from or ""
         source = thickness.get(from_role)
-        if source is not None and source.result is not None:
+        rejected = source is not None and any(
+            c.state == "rejected" for c in source.images.values()
+        )
+        if source is not None and source.result is not None and not rejected:
             widths = source.result.get_measurement(
                 name="SliceWidth",
                 subtype="slice width",
@@ -579,7 +759,7 @@ class SessionProtocol:
                 return float(widths[0].value), True, from_role
 
         reason = (
-            f"{from_role} {source.status}"
+            f"{from_role} {'rejected' if rejected else source.status}"
             if source is not None
             else f"no slice thickness step for {from_role}"
         )
@@ -610,47 +790,115 @@ class SessionProtocol:
     def table(self, outcomes: list[StepOutcome]) -> Table:
         """Final measurements, one row per test and measurement.
 
-        Each column is a coil and plane. A step that was skipped or
-        failed marks its column missing on every row of its test, and
-        a test with no measurements at all gets one unnamed row.
+        Each column is a coil and plane. A step that was skipped marks
+        its column missing on every row of its test, and an image hazen
+        could not measure on the rows of its slice. If no column has a
+        value to name those rows, they are called after the slice, or
+        left unnamed if the test has a single image.
+
+        The last row says whether each column's images were confirmed;
+        it is blank where there was nothing to confirm.
         """
         roles = {r.name: r for r in self.roles}
         columns = tuple(
             dict.fromkeys(self.column(roles[s.role]) for s in self.steps),
         )
-        cells: dict[tuple[str, str], dict[str, Cell]] = {}
-        missing: dict[str, list[str]] = {}
+        # Cells by test, label and column
+        cells: dict[str, dict[str, dict[str, Cell]]] = {}
+        # Test, slice and column of the values there should have been
+        gaps: list[tuple[str, int | None, str, Cell]] = []
         for o in outcomes:
+            test = o.step.test
             column = self.column(roles[o.step.role])
-            missing.setdefault(o.step.test, [])
-            if o.status != "ok" or o.result is None:
-                missing[o.step.test].append(column)
+            labels = cells.setdefault(test, {})
+            if o.status == "skipped":
+                gaps.append((test, None, column, Cell(None, missing=True)))
                 continue
-            for m in o.result.measurements:
-                if m.final:
-                    key = (o.step.test, _measurement_label(m))
-                    cells.setdefault(key, {})[column] = Cell(m.value, m.unit)
+            gaps += [
+                (test, n, column, Cell(None, missing=True, failed=True))
+                for n, check in o.images.items()
+                if check.state == "failed"
+            ]
+            for m in _figure_finals(o.result, None):
+                label = _measurement_label(m)
+                rejected = any(
+                    check.state == "rejected" and _is_of_slice(label, n)
+                    for n, check in o.images.items()
+                )
+                labels.setdefault(label, {})[column] = Cell(
+                    m.value,
+                    m.unit,
+                    failed=rejected,
+                )
             if o.slice_width is not None:
                 # What subtraction SNR was normalised by; a nominal
                 # width gets its own row so it stands out
                 label = "Slice width used"
                 if (o.slice_width_source or "").startswith("nominal"):
                     label += " (nominal)"
-                cells.setdefault((o.step.test, label), {})[column] = Cell(
+                labels.setdefault(label, {})[column] = Cell(
                     o.slice_width,
                     "mm",
                 )
 
-        rows = []
-        for test, missing_columns in missing.items():
-            labels = [label for t, label in cells if t == test] or [""]
-            for label in labels:
-                row = cells.get((test, label), {})
-                row.update(
-                    (c, Cell(None, missing=True)) for c in missing_columns
-                )
-                rows.append(TableRow(test, label, row))
+        for test, n, _, _ in gaps:
+            if n is not None and not any(
+                _is_of_slice(label, n) for label in cells[test]
+            ):
+                cells[test][f"Slice {n}"] = {}
+        for test, n, column, gap in gaps:
+            for label in cells[test] or [""]:
+                if _is_of_slice(label, n):
+                    cells[test].setdefault(label, {})[column] = gap
+
+        rows = [
+            TableRow(test, label, row)
+            for test, labels in cells.items()
+            for label, row in labels.items()
+        ]
+        rows.append(
+            TableRow("confirmation", "", self._confirmation(outcomes)),
+        )
         return Table(columns, tuple(rows))
+
+    def _confirmation(self, outcomes: list[StepOutcome]) -> dict[str, Cell]:
+        """Whether the images of each column were confirmed."""
+        roles = {r.name: r for r in self.roles}
+        states: dict[str, list[ImageState]] = {}
+        for o in outcomes:
+            column = self.column(roles[o.step.role])
+            states.setdefault(column, []).extend(
+                c.state for c in o.images.values() if c.state != "failed"
+            )
+        cells = {}
+        for column, found in states.items():
+            if "not confirmed" in found:
+                cells[column] = Cell("not confirmed")
+            elif rejected := found.count("rejected"):
+                cells[column] = Cell(f"{rejected} rejected")
+            elif found:
+                cells[column] = Cell("confirmed")
+        return cells
+
+    def image_records(self, outcomes: list[StepOutcome]) -> list[Record]:
+        """One record per image: the user's answer, when and by whom."""
+        roles = {r.name: r for r in self.roles}
+        return [
+            {
+                "coil and plane": self.column(roles[o.step.role]),
+                "test": o.step.test,
+                "slice": "" if n is None else n,
+                "image": (
+                    "failed in hazen"
+                    if check.state == "failed"
+                    else check.state
+                ),
+                "time": check.at,
+                "name": check.by,
+            }
+            for o in outcomes
+            for n, check in o.images.items()
+        ]
 
     def images(
         self, outcomes: list[StepOutcome]
@@ -683,10 +931,10 @@ class SessionProtocol:
         for o in outcomes:
             row = self.column(roles[o.step.role]).upper().replace(" ", "_")
             test = o.step.test.replace("_", " ").title().replace("Snr", "SNR")
-            for n in _FIGURE_SLICES.get(o.step.task, (None,)):
+            for n in _figure_slices(o.step):
                 title = test if n is None else f"{test} (slice {n})"
                 value: str = o.status
-                if o.status == "ok" and o.result is not None:
+                if o.result is not None:
                     value = _tile_value(o.result, n)
                 path = o.result.overlays.get(n) if o.result else None
                 tiles.append(

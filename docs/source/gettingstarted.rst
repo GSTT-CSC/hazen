@@ -514,7 +514,9 @@ The slice width used is recorded under SNR as ``Slice width used``, or
 
 A test whose folders are missing is recorded as ``skipped``; a test that raises
 an error, or gives no report-ready measurement (its error is in the log), is
-recorded as ``failed`` and the rest still run. ``hazen`` exits with
+recorded as ``failed`` and the rest still run. Slice position (slices 1 and 11)
+and geometric accuracy (slices 1 and 5) are ``failed`` if either slice could not
+be measured; the other slice keeps its values. ``hazen`` exits with
 a non-zero status if anything failed. SNR is skipped, not measured with the
 single-image method, when the repeat series is missing.
 
@@ -525,11 +527,14 @@ Outputs
   and one column per coil and plane (``Head TRA``, ``Body TRA``, ``Body SAG``,
   ``Body COR``). Values stay numeric with their unit shown in the cell format.
   A cell is filled red when its test was skipped or failed there; the reason
-  is in the summary printed at the end. Each test then has its own sheet of
+  is in the summary printed at the end. The last row, ``confirmation``, says
+  whether the ROI and line placement was checked, and the *Confirmation* sheet
+  lists every image. Each test then has its own sheet of
   report images, labelled by role and task, e.g. ``Body_Sag_4_SlicePosition``.
 - ``--result PATH`` writes the results elsewhere and ``--format csv|tsv|json``
   writes the same table as text, without images and with units after each
-  value (``-`` writes it to stdout).
+  value (``-`` writes it to stdout). A test hazen could not measure is written
+  as ``failed``, and a skipped one is left empty.
 - ``<session>/hazen_report/<Role>/<Task>/`` report images (``--output`` to change,
   ``--no-report`` to disable).
 - ``<session>/hazen_report/montage.png`` one image for a visual check of the

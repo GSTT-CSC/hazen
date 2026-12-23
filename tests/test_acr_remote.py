@@ -557,10 +557,22 @@ class TestRemoteSteps(unittest.TestCase):
                 )
 
 
+def add_measurements(result: Result, task_name: str) -> None:
+    """Add one measurement per figure of a task."""
+    slices = {
+        "acr_slice_position": (1, 11),
+        "acr_geometric_accuracy": (1, 5),
+    }.get(task_name, (7,))
+    for n in slices:
+        result.add_measurement(
+            Measurement("SNR", 150.0, description=f"Slice {n}"),
+        )
+
+
 def fake_init_task(task_name: str, files: list, **kwargs: object) -> Mock:
-    """Stand-in for init_task returning one measurement per task."""
+    """Stand-in for init_task returning one measurement per figure."""
     result = Result(task=task_name, _load_metadata=False)
-    result.add_measurement(Measurement("SNR", 150.0, type="measured"))
+    add_measurements(result, task_name)
     task = Mock()
     task.run.return_value = result
     return task
@@ -688,10 +700,11 @@ def table_init_task(task_name: str, files: list, **kwargs: object) -> Mock:
             Measurement(
                 "GeometricAccuracy",
                 190.0,
-                subtype="Slice 1 Horizontal distance",
-                description="Slice 1 ACR_TRA_3001_1",
+                subtype=f"Slice {n} Horizontal distance",
+                description=f"Slice {n} ACR_TRA_3001_{n}",
                 unit="mm",
-            ),
+            )
+            for n in (1, 5)
         ],
     }[task_name]
     result = Result(task=task_name, _load_metadata=False)
@@ -734,6 +747,7 @@ class TestRemoteTable(unittest.TestCase):
         table = protocol.table(protocol.run(debug=True))
 
         red = Cell(None, missing=True)
+        failed = Cell(None, missing=True, failed=True)
         self.assertEqual(table.columns, ("TRA", "SAG", "COR"))
         self.assertEqual(
             list(table.rows),
@@ -766,13 +780,13 @@ class TestRemoteTable(unittest.TestCase):
                 TableRow(
                     "ghosting",
                     "Signal ghosting",
-                    {"TRA": Cell(0.5, "%"), "SAG": red, "COR": red},
+                    {"TRA": Cell(0.5, "%"), "SAG": failed, "COR": red},
                 ),
                 # Failed everywhere, so no measurement names are known
                 TableRow(
                     "slice_thickness",
                     "",
-                    {"TRA": red, "SAG": red, "COR": red},
+                    {"TRA": failed, "SAG": failed, "COR": red},
                 ),
                 TableRow(
                     "slice_position",
@@ -784,13 +798,24 @@ class TestRemoteTable(unittest.TestCase):
                     "Length difference (slice 1)",
                     {"TRA": Cell(2.0), "SAG": Cell(3.0), "COR": red},
                 ),
+                *(
+                    TableRow(
+                        "geometric_accuracy",
+                        f"Slice {n} Horizontal distance",
+                        {
+                            "TRA": Cell(190.0, "mm"),
+                            "SAG": Cell(191.0, "mm"),
+                            "COR": red,
+                        },
+                    )
+                    for n in (1, 5)
+                ),
                 TableRow(
-                    "geometric_accuracy",
-                    "Slice 1 Horizontal distance",
+                    "confirmation",
+                    "",
                     {
-                        "TRA": Cell(190.0, "mm"),
-                        "SAG": Cell(191.0, "mm"),
-                        "COR": red,
+                        "TRA": Cell("not confirmed"),
+                        "SAG": Cell("not confirmed"),
                     },
                 ),
             ],
@@ -818,7 +843,7 @@ def image_init_task(
     image.parent.mkdir(parents=True, exist_ok=True)
     PILImage.new("RGB", (40, 30), "white").save(image)
     result = Result(task=class_name, _load_metadata=False)
-    result.add_measurement(Measurement("SNR", 150.0))
+    add_measurements(result, task_name)
     if task_name != "acr_ghosting":
         result.add_report_image(str(image))
     task = Mock()
@@ -906,7 +931,7 @@ class TestRemoteCli(unittest.TestCase):
         init_task.side_effect = image_init_task
         self.main(self.root, "--no-report", "--output", str(images))
         wb = openpyxl.load_workbook(self.root / "hazen_results.xlsx")
-        self.assertEqual(wb.sheetnames, ["Results"])
+        self.assertEqual(wb.sheetnames, ["Results", "Confirmation"])
 
     @mock_tasks
     def test_report_images(self, _wait: Mock, init_task: Mock) -> None:
@@ -919,6 +944,7 @@ class TestRemoteCli(unittest.TestCase):
             wb.sheetnames,
             [
                 "Results",
+                "Confirmation",
                 "snr",
                 "uniformity",
                 "slice_thickness",
@@ -935,14 +961,25 @@ class TestRemoteCli(unittest.TestCase):
 
     @mock_tasks
     def test_exit_codes(self, _wait: Mock, init_task: Mock) -> None:
-        for session, failing, code, message in [
-            (self.root, True, 1, ""),
-            (self.root / "missing", False, 2, "Session folder not found"),
+        def one_slice(task_name: str, files: list, **kwargs: object) -> Mock:
+            """Lose slice 11 of slice position, as a swallowed error does."""
+            task = fake_init_task(task_name, files, **kwargs)
+            if task_name == "acr_slice_position":
+                task.run.return_value._measurements.pop()
+            return task
+
+        for session, tasks, code, message in [
+            (self.root, RuntimeError("boom"), 1, ""),
+            (self.root, one_slice, 1, ""),
+            (
+                self.root / "missing",
+                fake_init_task,
+                2,
+                "Session folder not found",
+            ),
         ]:
-            with self.subTest(session=session.name, failing=failing):
-                init_task.side_effect = (
-                    RuntimeError("boom") if failing else fake_init_task
-                )
+            with self.subTest(session=session.name, tasks=tasks):
+                init_task.side_effect = tasks
                 argv = ["hazen", "acr_remote", str(session), "--no-report"]
                 with (
                     patch.object(sys, "argv", argv),
