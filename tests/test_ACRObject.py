@@ -478,3 +478,52 @@ class TestPresentationPixelsRescaleDefault(unittest.TestCase):
 
         expected = np.round(raw.astype(np.float32) * 2 + 10).astype(raw.dtype)
         np.testing.assert_array_equal(rescaled, expected)
+
+
+class TestLogMessages(unittest.TestCase):
+    """Scan type and orientation, and what is logged about them."""
+
+    def setUp(self):
+        path = TEST_DATA_DIR / "acr" / "Siemens_Aera_1.5T_T1"
+        self.dcm = dcmread(get_dicom_files(str(path))[0])
+
+    def scan_type(self, tr, te, **kwargs):
+        """Scan type and the warnings and errors logged finding it."""
+        self.dcm.RepetitionTime, self.dcm.EchoTime = tr, te
+        with patch("hazenlib.ACRObject.logger") as log:
+            found = ACRObject([self.dcm]).acquisition_type(**kwargs)
+        return found, log.warning.call_count, log.error.call_count
+
+    def test_scan_type_is_matched_to_2_ms(self):
+        for tr, te, expected in (
+            (500, 20, "T1"),
+            (499.999512, 20, "T1"),
+            (498, 22, "T1"),
+            (2002, 78, "T2"),
+            (198, 18, "Sagittal Localiser"),
+        ):
+            with self.subTest(tr=tr, te=te):
+                self.assertEqual(self.scan_type(tr, te), (expected, 0, 0))
+        for tr, te in ((497.9, 20), (502.1, 20), (500, 17.9), (500, 22.1)):
+            with self.subTest(tr=tr, te=te):
+                self.assertEqual(self.scan_type(tr, te), ("Unknown", 0, 1))
+
+    def test_scan_type_not_strict(self):
+        self.assertEqual(self.scan_type(2015, 80), ("Unknown", 0, 1))
+        self.assertEqual(self.scan_type(2015, 80, strict=False), ("T2", 1, 0))
+        # Within 2 ms, although more than 1% of 20 ms
+        self.assertEqual(self.scan_type(500, 21, strict=False), ("T1", 0, 0))
+
+    def test_orientation_warning(self):
+        with (
+            patch(
+                "hazenlib.ACRObject.determine_phantom_orientation",
+                return_value=(0, True),
+            ),
+            self.assertLogs("hazenlib", "WARNING") as logs,
+        ):
+            _ = ACRObject([self.dcm]).orientation
+        self.assertEqual(
+            [r.getMessage() for r in logs.records],
+            ["Phantom images mirrored left-right for analysis"],
+        )

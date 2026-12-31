@@ -121,13 +121,20 @@ SNR = Measurement("SNR", 2000.0, type="normalised", subtype="subtraction")
 
 def fake_init_task(task_name: str, files: list, **kwargs) -> Mock:
     """Stand-in for init_task returning canned results per task."""
-    measurement = {
-        "acr_slice_thickness": SLICE_WIDTH,
-        "acr_uniformity": UNIFORMITY,
-        "acr_snr": SNR,
-    }.get(task_name, UNIFORMITY)
+    measurements = {
+        "acr_slice_thickness": [SLICE_WIDTH],
+        "acr_slice_position": [
+            Measurement("SlicePosition", 0.5, subtype=f"bars slice {n}")
+            for n in (1, 11)
+        ],
+        "acr_geometric_accuracy": [
+            Measurement("GeometricAccuracy", 190.0, description=f"Slice {n}")
+            for n in (1, 5)
+        ],
+        "acr_snr": [SNR],
+    }.get(task_name, [UNIFORMITY])
     task = Mock()
-    task.run.return_value = fake_result(task_name, measurement)
+    task.run.return_value = fake_result(task_name, *measurements)
     return task
 
 
@@ -679,7 +686,7 @@ class TestRun(unittest.TestCase):
                 ]
                 self.assertEqual(
                     rows[0].cells["Head TRA"],
-                    Cell(None, missing=True),
+                    Cell(None, missing=True, failed=True),
                 )
                 self.assertIn(
                     "FAILED  Head_3      uniformity",
@@ -809,6 +816,8 @@ class TestCliOutput(unittest.TestCase):
                         "uniformity,Integral uniformity,97.0 %,,,",
                         lines,
                     )
+                    # Nobody has checked the images
+                    self.assertIn("confirmation,,not confirmed,,,", lines)
                     self.assertNotIn("Results:", out.getvalue())
                     continue
                 self.assertIn(f"Results: {written}", out.getvalue())

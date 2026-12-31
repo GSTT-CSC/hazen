@@ -1,0 +1,189 @@
+{
+ "slice_thickness": [
+  [
+   "SliceWidth",
+   "measured",
+   "slice width",
+   "",
+   5.04
+  ],
+  [
+   "SliceWidth",
+   "measured",
+   "Ramps",
+   "top ramp length",
+   53.59
+  ],
+  [
+   "SliceWidth",
+   "measured",
+   "Ramps",
+   "bottom ramp length",
+   47.65
+  ]
+ ],
+ "slice_position": [
+  [
+   "SlicePosition",
+   "measured",
+   "length difference",
+   "Slice 1 None_5_1",
+   0.51
+  ],
+  [
+   "SlicePosition",
+   "measured",
+   "length difference",
+   "Slice 11 None_5_11",
+   -0.25
+  ]
+ ],
+ "geometric_accuracy": [
+  [
+   "GeometricAccuracy",
+   "measured",
+   "Slice 1 Horizontal distance",
+   "None_5_1",
+   189.42
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "Slice 1 Vertical distance",
+   "None_5_1",
+   190.94
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "Slice 5 Horizontal distance",
+   "None_5_5",
+   189.36
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "Slice 5 Vertical distance",
+   "None_5_5",
+   190.78
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "Slice 5 Diagonal SW distance",
+   "None_5_5",
+   190.01
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "Slice 5 Diagonal SE distance",
+   "None_5_5",
+   189.99
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "distortion",
+   "Mean relative error",
+   0.08
+  ],
+  [
+   "GeometricAccuracy",
+   "measured",
+   "distortion",
+   "Max absolute error",
+   0.94
+  ],
+  [
+   "GeometricAccuracy",
+   "fitted",
+   "distortion",
+   "Coefficient of variation",
+   0.32
+  ]
+ ],
+ "snr": [
+  [
+   "SNR",
+   "measured",
+   "smoothing",
+   "",
+   208.48
+  ],
+  [
+   "SNR",
+   "normalised",
+   "smoothing",
+   "",
+   2878.11
+  ]
+ ],
+ "uniformity": [
+  [
+   "Uniformity",
+   "measured",
+   "Integral uniformity",
+   "",
+   97.01
+  ],
+  [
+   "Uniformity",
+   "measured",
+   "ROI mean",
+   "1 cm2 ROI with the minimum mean",
+   1638.01
+  ],
+  [
+   "Uniformity",
+   "measured",
+   "ROI mean",
+   "1 cm2 ROI with the maximum mean",
+   1739.1
+  ]
+ ],
+ "ghosting": [
+  [
+   "Ghosting",
+   "measured",
+   "signal ghosting",
+   "",
+   0.02
+  ],
+  [
+   "Ghosting",
+   "measured",
+   "ROI mean",
+   "large ROI",
+   1697.31
+  ],
+  [
+   "Ghosting",
+   "measured",
+   "ROI mean",
+   "top ghost ROI",
+   9.71
+  ],
+  [
+   "Ghosting",
+   "measured",
+   "ROI mean",
+   "bottom ghost ROI",
+   11.87
+  ],
+  [
+   "Ghosting",
+   "measured",
+   "ROI mean",
+   "left ghost ROI",
+   10.77
+  ],
+  [
+   "Ghosting",
+   "measured",
+   "ROI mean",
+   "right ghost ROI",
+   10.12
+  ]
+ ]
+}

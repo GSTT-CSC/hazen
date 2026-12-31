@@ -373,6 +373,10 @@ docs-serve: docs ## Build and serve documentation
 	@echo "Serving documentation on http://localhost:8000..."
 	$(VENV_CMD) python -m http.server -d $(DOCS_DIR)/build/html
 
+.PHONY: reference-images
+reference-images: ## Regenerate the reference images of the confirmation page
+	$(VENV_CMD) python -m tests.reference_images
+
 ##################
 # Build & Deploy #
 ##################

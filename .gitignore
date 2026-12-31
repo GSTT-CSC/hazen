@@ -27,6 +27,7 @@ dist
 # data
 uploads
 *.png
+!/hazenlib/protocols/reference_images/*.png
 report*
 # TODO: Remove the following if no longer needed
 hazenlib/data
