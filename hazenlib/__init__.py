@@ -61,7 +61,6 @@ from hazenlib.protocols.engine import (
     StepOutcome,
 )
 from hazenlib.protocols.outputs import (
-    make_montage,
     table_records,
     write_records,
     write_workbook,
@@ -350,18 +349,8 @@ def get_parser() -> argparse.ArgumentParser:
         help=(
             "Whether to check the ROI and line placement on each image in"
             " the browser before the results are written (enabled by"
-            " default, unless --no-report or --no-show is given or there"
-            " is no display)"
-        ),
-    )
-    session_parser.add_argument(
-        "--show",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help=(
-            "Whether to open the images after the run: the browser page"
-            " to confirm them or, with --no-confirm, a montage in the"
-            " default image viewer (enabled by default)"
+            " default, unless --no-report is given or there is no"
+            " display)"
         ),
     )
     session_parser.add_argument(
@@ -421,7 +410,7 @@ def get_parser() -> argparse.ArgumentParser:
 
 def should_confirm(args: argparse.Namespace) -> bool:
     """Whether to ask the user to confirm a session protocol's images."""
-    if args.confirm is False or (args.confirm is None and args.show is False):
+    if args.confirm is False:
         return False
     if args.report and has_display():
         return True
@@ -479,8 +468,7 @@ def run_protocol(
             write_records(table_records(table), args.format, result)
 
     images = page_images(protocol, outcomes)
-    confirming = bool(images) and should_confirm(args)
-    if confirming:
+    if images and should_confirm(args):
         confirmed = outcomes
 
         def finish(answers: dict[ImageKey, Answer]) -> str:
@@ -504,16 +492,6 @@ def run_protocol(
         print(f"Results: {result}")  # noqa: T201
     if args.report:
         print(f"Images:  {protocol.report_dir}")  # noqa: T201
-        # One image of every test's annotated phantom, for a visual check
-        montage = protocol.report_dir / "montage.png"
-        make_montage(protocol.tiles(outcomes), montage)
-        print(f"Montage: {montage}")  # noqa: T201
-        if args.show is not False and not confirming:
-            open_report_images([montage])
-    elif args.show:
-        logger.warning(
-            "--show has no effect with --no-report: no report images are made",
-        )
     return int(any(o.status == "failed" for o in outcomes))
 
 

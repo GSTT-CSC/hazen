@@ -80,7 +80,7 @@ const label = i => `${images[i].column}: ${images[i].title}`;
 function status(i) {
   if (images[i].failed !== null) return `<span class="bad">Not measured</span>`;
   if (answers[i] === false) return `<span class="bad">Wrong</span>`;
-  return answers[i] ? `<span class="ok">Right</span>` : "";
+  return answers[i] ? `<span class="ok">OK</span>` : "";
 }
 const state = i => images[i].failed !== null || answers[i] === false ? "wrong" : answers[i] ? "confirmed" : "";
 const img = (src, alt) => src ? `<img src="${src}" alt="${esc(alt)}">` : `<span class="none">No image was saved</span>`;
@@ -90,7 +90,7 @@ function testScreen() {
   const measured = t.images.filter(i => images[i].failed === null);
   const failed = t.images.filter(i => images[i].failed !== null);
   const next = !measured.length ? "Seen, continue"
-    : t.images.some(i => state(i) === "wrong") ? "The others are right" : "All are right";
+    : t.images.some(i => state(i) === "wrong") ? "The others look OK" : "All look OK";
   return `<div class="top"><h1>${esc(t.title)}</h1><span class="dim">Test ${page + 1} of ${tests.length}</span></div>
 <div class="bar"><i style="width:${100 * tests.filter(complete).length / tests.length}%"></i></div>
 <p>${esc(t.check)}${measured.length ? ` <span class="dim">Click any image where the placement is wrong, then confirm the rest.</span>` : ""}</p>

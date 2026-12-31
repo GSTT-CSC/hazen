@@ -105,7 +105,7 @@ class HazenTask:
         """Save one panel of a saved report figure, without title or legend.
 
         The panel showing the phantom with its annotations is what a
-        protocol montage shows for a visual check. Call this after the
+        protocol shows the user to confirm. Call this after the
         figure itself has been saved, as it removes the panel's title and
         legend.
 

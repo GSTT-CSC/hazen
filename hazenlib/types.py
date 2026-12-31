@@ -256,7 +256,7 @@ class Result(JsonSerializableMixin):
         """Initialize the measurements, report_images and metadata."""
         self._measurements: list[Measurement] = []
         self._report_images: list[str] = []
-        # Annotated phantom panels for protocol montages, by the slice
+        # Annotated phantom panels for the user to confirm, by the slice
         # shown (None when the task has a single figure)
         self.overlays: dict[int | None, str] = {}
         # Why a measurement failed, by slice as for the overlays

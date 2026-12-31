@@ -16,6 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from PIL import Image as PILImage
+
 import hazenlib
 from hazenlib.protocols import confirmation
 from hazenlib.protocols.confirmation import (
@@ -24,8 +26,11 @@ from hazenlib.protocols.confirmation import (
     page_images,
     skipped_tests,
 )
+from hazenlib.types import Measurement, Result
 from hazenlib.utils import wait_on_parallel_results
-from tests.test_protocol_montage import fake_init_task, head_session
+from tests import TEST_DATA_DIR, mock_detect_orientation
+
+SIEMENS_T1 = TEST_DATA_DIR / "acr" / "Siemens_Sola_1.5T_T1"
 
 THICKNESS = ("Head_4", "slice_thickness", None)
 POSITION = ("Head_4", "slice_position", 11)
@@ -45,6 +50,92 @@ def request(url: str, body: object = None) -> tuple[int, bytes]:
     except urllib.error.HTTPError as err:
         with err:
             return err.code, b""
+
+
+def distance(slice_number: int, name: str, value: float) -> Measurement:
+    return Measurement(
+        "GeometricAccuracy",
+        value,
+        subtype=f"Slice {slice_number} {name} distance",
+        unit="mm",
+    )
+
+
+MEASUREMENTS = {
+    "acr_slice_thickness": [
+        Measurement("SliceWidth", 4.98, subtype="slice width", unit="mm"),
+        Measurement(
+            "SliceWidth",
+            50.0,
+            subtype="Ramps",
+            unit="mm",
+            visibility="intermediate",
+        ),
+    ],
+    "acr_slice_position": [
+        Measurement(
+            "SlicePosition",
+            value,
+            subtype="length difference",
+            description=f"Slice {n} series_1_{n}",
+        )
+        for n, value in ((1, -0.001), (11, -1.1))
+    ],
+    "acr_geometric_accuracy": [
+        # Nothing for slice 1: its measurement failed
+        distance(5, "Horizontal", 190.2),
+        distance(5, "Vertical", 189.9),
+        distance(5, "Diagonal SW", 190.3),
+        distance(5, "Diagonal SE", 190.0),
+    ],
+    "acr_uniformity": [
+        Measurement(
+            "Uniformity", 97.0, subtype="Integral uniformity", unit="%"
+        ),
+    ],
+    # No final measurement, so the step fails but keeps its overlay
+    "acr_ghosting": [
+        Measurement(
+            "Ghosting",
+            1000.0,
+            subtype="ROI mean",
+            visibility="intermediate",
+        ),
+    ],
+    "acr_snr": [
+        Measurement("SNR", 1500.0, type="normalised", subtype="smoothing"),
+        Measurement("SNR", 2000.0, type="normalised", subtype="subtraction"),
+    ],
+}
+OVERLAY_SLICES = {
+    "acr_slice_position": (1, 11),
+    "acr_geometric_accuracy": (1, 5),
+}
+
+
+def head_session(test: unittest.TestCase) -> Path:
+    """Session folder with the five head roles, removed after the test."""
+    mock_detect_orientation(test)
+    root = Path(tempfile.mkdtemp()).resolve()
+    test.addCleanup(shutil.rmtree, root)
+    for n in range(1, 6):
+        (root / f"Head_{n}").symlink_to(SIEMENS_T1)
+    return root
+
+
+def fake_init_task(task_name: str, files: list, **kwargs) -> Mock:
+    """Stand-in for init_task: canned measurements and overlay paths."""
+    result = Result(task=task_name, _load_metadata=False)
+    for m in MEASUREMENTS[task_name]:
+        result.add_measurement(m)
+    for n in OVERLAY_SLICES.get(task_name, (None,)):
+        overlay = Path(kwargs["report_dir"]) / f"{task_name}_{n}.png"
+        overlay.parent.mkdir(parents=True, exist_ok=True)
+        PILImage.new("RGB", (8, 8), "red").save(overlay)
+        result.overlays[n] = str(overlay)
+    task = Mock()
+    task.run.return_value = result
+    return task
 
 
 class BrowserCase(unittest.TestCase):
@@ -313,7 +404,6 @@ class TestCli(BrowserCase):
         with (
             patch.object(sys, "argv", [*argv, *flags]),
             patch("hazenlib.has_display", return_value=display),
-            patch("hazenlib.open_report_images") as self.opener,
             contextlib.redirect_stdout(io.StringIO()) as out,
             # The mocked ghosting step fails, so hazen exits with 1
             self.assertRaises(SystemExit) as stop,
@@ -342,7 +432,6 @@ class TestCli(BrowserCase):
         self.assertIn("1 rejected", text)
         self.assertRegex(out, r"FAILED +Head_3 +uniformity: rejected")
         self.assertIn(f"Results: {self.results}", out)
-        self.opener.assert_not_called()
 
     def test_closed_page_writes_nothing(self, *_mocks: Mock) -> None:
         def visit(url: str) -> None:
@@ -366,10 +455,9 @@ class TestCli(BrowserCase):
         # flags, display: (asked, reason in the warning)
         for (flags, display), (asked, reason) in {
             ((), True): (True, None),
-            (("--no-show", "--confirm"), True): (True, None),
+            (("--confirm",), True): (True, None),
             ((), False): (False, None),
             (("--no-confirm",), True): (False, None),
-            (("--no-show",), True): (False, None),
             (("--no-report",), True): (False, None),
             (("--confirm",), False): (False, "without a display"),
             (("--no-report", "--confirm"), True): (

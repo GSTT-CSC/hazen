@@ -548,8 +548,8 @@ listed on the last screen.
 
 The page is served by hazen to your own computer only. Use ``--no-confirm`` to
 write the results without asking, for example in a script. They are then marked
-``not confirmed``. The same happens with ``--no-report`` or ``--no-show``, when
-the ``CI`` environment variable is set, and on Linux without a display.
+``not confirmed``. The same happens with ``--no-report``, when the ``CI``
+environment variable is set, and on Linux without a display.
 
 Outputs
 """""""
@@ -567,14 +567,8 @@ Outputs
   value (``-`` writes it to stdout). A test hazen could not measure is written
   as ``failed``, and a skipped one is left empty.
 - ``<session>/hazen_report/<Role>/<Task>/`` report images (``--output`` to change,
-  ``--no-report`` to disable).
-- ``<session>/hazen_report/montage.png`` one image for a visual check of the
-  whole session, opened in your default image viewer when the run finishes if
-  you use ``--no-confirm`` (add ``--no-show`` to stop this).
-  It has one row per coil and plane and one tile per report image, showing
-  only the phantom with its ROIs and lines, captioned with the result, e.g.
-  ``HEAD_TRA: Slice Thickness = 4.98mm``. A failed test shows the
-  slice it failed on, and a skipped test is a grey tile. Each tile is also saved next to its report image as ``*_overlay.png``.
+  ``--no-report`` to disable). The images shown on the confirmation page are
+  saved next to them as ``*_overlay.png``.
 
 Remote ACR Protocol (acr_remote)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -676,8 +670,7 @@ As for ``acr_gstt``: ``<session>/hazen_results.xlsx`` (``--result`` and
 ``--format`` to change), with one column per plane (``TRA``, ``SAG``,
 ``COR``) and image sheets labelled e.g. ``COR_SlicePosition``, and
 ``<session>/hazen_report/<Role>/<Task>/`` report images (``--output`` to
-change, ``--no-report`` to disable), and the
-``<session>/hazen_report/montage.png`` visual check. The images are confirmed
+change, ``--no-report`` to disable). The images are confirmed
 first, as described in `Confirming the Images`_. There is no ``--vendor`` option.
 
 Web interface
